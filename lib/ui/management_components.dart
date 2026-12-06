@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
+import '../core/time_format.dart';
 import '../core/tokens.dart';
 import '../data/api_client.dart';
 import '../ui/components.dart';
+import '../ui/growvia_components.dart';
 import '../ui/growvia_icon.dart';
 
 /// Penjaga berbasis identitas: refresh token/profil tidak boleh menutup halaman aktif.
@@ -525,12 +527,7 @@ class ManagementPagination extends StatelessWidget {
   );
 }
 
-String utcLabel(DateTime? value) {
-  if (value == null) return 'Tidak tersedia (UTC)';
-  final date = value.toUtc();
-  String pad(int v) => v.toString().padLeft(2, '0');
-  return '${date.year}-${pad(date.month)}-${pad(date.day)} ${pad(date.hour)}:${pad(date.minute)} UTC';
-}
+String displayTimestampLabel(DateTime? value) => formatFullTimestamp(value);
 
 bool validEmail(String value) =>
     !RegExp(r'[\x00-\x20\x7f]').hasMatch(value) &&
@@ -544,3 +541,81 @@ Widget managementHeading(BuildContext context, String title) => Padding(
   padding: const EdgeInsets.only(bottom: 16),
   child: Text(title, style: Theme.of(context).textTheme.titleLarge),
 );
+
+/// Header section seragam untuk halaman pengaturan dan pengelolaan.
+class ManagementSectionHeader extends StatelessWidget {
+  const ManagementSectionHeader({
+    required this.eyebrow,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.tone = 'neutral',
+    this.badge,
+    this.badgeTone,
+    super.key,
+  });
+
+  final String eyebrow;
+  final String title;
+  final String subtitle;
+  final String icon;
+  final String tone;
+  final String? badge;
+  final String? badgeTone;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            GrowviaIconTile(icon: icon, tone: tone, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        eyebrow.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.7,
+                          color: t.muted,
+                        ),
+                      ),
+                      if (badge != null)
+                        GrowviaBadge(badge!, tone: badgeTone ?? tone),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(title, style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: t.secondary,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Divider(height: 1, color: t.line),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+}

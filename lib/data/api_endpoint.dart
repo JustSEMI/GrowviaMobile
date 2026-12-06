@@ -10,7 +10,7 @@ class ApiEndpoint {
 
   static const localHosts = {'127.0.0.1', 'localhost', '10.0.2.2'};
 
-  /// URL produksi bawaan untuk build release/profile.
+  /// URL produksi bawaan aplikasi.
   static const productionBaseUrl = 'https://growvia.justsemi.my.id/api/v1';
 
   /// Override saat build: `--dart-define=GROWVIA_API_URL=...`.
@@ -19,8 +19,6 @@ class ApiEndpoint {
   String get defaultBaseUrl {
     final candidate = overrideBaseUrl.isNotEmpty
         ? overrideBaseUrl
-        : localHttpAllowed
-        ? 'http://127.0.0.1:8000/api/v1'
         : productionBaseUrl;
     return validate(candidate) == null ? candidate : '';
   }

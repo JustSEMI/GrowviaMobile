@@ -14,15 +14,21 @@ void main() {
     const MainApp(
       liveServiceFactory: defaultMqttLiveFactory,
       autoCheckUpdates: true,
+      autoRefresh: true,
     ),
   );
 }
+
+/// Skala tampilan global aplikasi agar kerapatan antarmuka lebih proporsional
+/// di layar berdensitas tinggi (~0.85x dari dp bawaan sistem).
+const double _appUiScale = 0.85;
 
 class MainApp extends StatefulWidget {
   const MainApp({
     this.client,
     this.liveServiceFactory,
     this.autoCheckUpdates = false,
+    this.autoRefresh = false,
     super.key,
   });
   final http.Client? client;
@@ -32,6 +38,9 @@ class MainApp extends StatefulWidget {
 
   /// Cek rilis GitHub otomatis di latar belakang (aktif di produksi, mati di test).
   final bool autoCheckUpdates;
+
+  /// Segarkan data pembacaan secara berkala saat aplikasi aktif di foreground.
+  final bool autoRefresh;
   @override
   State<MainApp> createState() => _MainAppState();
 }
@@ -74,6 +83,31 @@ class _MainAppState extends State<MainApp> {
     theme: GrowviaTheme.light(),
     darkTheme: GrowviaTheme.dark(),
     themeMode: _controller.preferences.themeMode,
+    builder: (context, child) {
+      final mq = MediaQuery.maybeOf(context);
+      if (child == null || mq == null || mq.size.isEmpty) {
+        return child ?? const SizedBox.shrink();
+      }
+      final scaledSize = mq.size / _appUiScale;
+      return FittedBox(
+        fit: BoxFit.contain,
+        child: SizedBox(
+          width: scaledSize.width,
+          height: scaledSize.height,
+          child: MediaQuery(
+            data: mq.copyWith(
+              size: scaledSize,
+              devicePixelRatio: mq.devicePixelRatio * _appUiScale,
+              padding: mq.padding / _appUiScale,
+              viewPadding: mq.viewPadding / _appUiScale,
+              viewInsets: mq.viewInsets / _appUiScale,
+              systemGestureInsets: mq.systemGestureInsets / _appUiScale,
+            ),
+            child: child,
+          ),
+        ),
+      );
+    },
     home: _controller.initializing
         ? const Scaffold(
             body: SafeArea(
@@ -90,7 +124,10 @@ class _MainAppState extends State<MainApp> {
             ),
           )
         : _controller.workspaceOpen
-        ? WorkspacePage(controller: _controller)
+        ? WorkspacePage(
+            controller: _controller,
+            autoRefresh: widget.autoRefresh,
+          )
         : LoginPage(controller: _controller),
   );
 }

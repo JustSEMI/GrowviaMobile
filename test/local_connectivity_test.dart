@@ -54,8 +54,9 @@ void main() {
       await tester.ensureVisible(find.text('Atur koneksi API'));
       await tester.tap(find.text('Atur koneksi API'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('USB'), findsWidgets);
-      expect(find.textContaining('10.0.2.2'), findsWidgets);
+      expect(find.textContaining('Alamat lokal cepat'), findsNothing);
+      expect(find.textContaining('USB'), findsNothing);
+      expect(find.textContaining('10.0.2.2'), findsNothing);
       for (final url in [
         'http://127.0.0.1:8000/api/v1',
         'http://localhost:8000/api/v1',
@@ -145,6 +146,9 @@ void main() {
   testWidgets(
     'local Sanctum login shows authenticated empty telemetry, not preview',
     (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'growvia.api_url': 'http://127.0.0.1:8000/api/v1',
+      });
       final paths = <String>[];
       await tester.pumpWidget(
         MainApp(
@@ -216,10 +220,7 @@ void main() {
       expect(find.textContaining('Halo, Petani Uji'), findsOneWidget);
       expect(find.text('Mode pratinjau'), findsNothing);
       expect(find.text('Belum ada pembacaan'), findsOneWidget);
-      expect(
-        find.textContaining('Data sensor masuk lewat MQTT langsung'),
-        findsOneWidget,
-      );
+      expect(find.text('Kebun saya'), findsOneWidget);
       final stored = jsonDecode(
         (await const FlutterSecureStorage().read(key: 'growvia.session'))!,
       );
@@ -246,6 +247,9 @@ void main() {
   );
 
   test('a saved Sanctum token restores only after local auth/me', () async {
+    SharedPreferences.setMockInitialValues({
+      'growvia.api_url': 'http://127.0.0.1:8000/api/v1',
+    });
     FlutterSecureStorage.setMockInitialValues({
       'growvia.session': jsonEncode({
         'base_url': 'http://127.0.0.1:8000/api/v1',
@@ -289,7 +293,7 @@ void main() {
     expect(paths, ['/api/v1/auth/me', '/api/v1/readings']);
   });
 
-  test('switching to the debug default never migrates a token from another endpoint', () async {
+  test('switching to the default domain never migrates a token from another endpoint', () async {
     FlutterSecureStorage.setMockInitialValues({
       'growvia.session': jsonEncode({
         'base_url': 'https://growvia.example/api/v1',

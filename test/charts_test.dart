@@ -62,6 +62,8 @@ void main() {
       ),
     );
     expect(find.text('Satu titik belum menunjukkan tren.'), findsOneWidget);
+    expect(find.textContaining('waktu GMT+7'), findsOneWidget);
+    expect(find.text('16/09 07:00'), findsWidgets);
     expect(find.textContaining('Rentang data: 26.5–26.5 °C'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

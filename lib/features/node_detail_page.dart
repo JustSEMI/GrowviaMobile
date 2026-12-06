@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
+import '../core/time_format.dart';
 import '../core/tokens.dart';
 import '../data/reading.dart';
 import '../ui/charts.dart';
 import '../ui/components.dart';
 import '../ui/dashboard_components.dart';
 import '../ui/growvia_components.dart';
-import '../ui/growvia_icon.dart';
 import 'guide_page.dart';
 import 'system_settings_page.dart';
 
@@ -18,6 +18,7 @@ class NodeDetailPage extends StatefulWidget {
     this.nowOverride,
     super.key,
   });
+
   final AppController controller;
   final String node;
 
@@ -28,13 +29,103 @@ class NodeDetailPage extends StatefulWidget {
   State<NodeDetailPage> createState() => _NodeDetailPageState();
 }
 
+class _NodeMetricMeta {
+  const _NodeMetricMeta({
+    required this.metric,
+    required this.label,
+    required this.tabLabel,
+    required this.unit,
+    required this.icon,
+    required this.tone,
+  });
+
+  final String metric;
+  final String label;
+  final String tabLabel;
+  final String unit;
+  final String icon;
+  final String tone;
+}
+
 class _NodeDetailPageState extends State<NodeDetailPage> {
+  static const _climateSensors = <_NodeMetricMeta>[
+    _NodeMetricMeta(
+      metric: 'temperature',
+      label: 'Suhu udara',
+      tabLabel: 'Suhu 1',
+      unit: '°C',
+      icon: 'thermometer',
+      tone: 'amber',
+    ),
+    _NodeMetricMeta(
+      metric: 'humidity',
+      label: 'Kelembapan udara',
+      tabLabel: 'Udara 1',
+      unit: '%',
+      icon: 'drop',
+      tone: 'blue',
+    ),
+    _NodeMetricMeta(
+      metric: 'temperature2',
+      label: 'Suhu udara 2',
+      tabLabel: 'Suhu 2',
+      unit: '°C',
+      icon: 'thermometer',
+      tone: 'amber',
+    ),
+    _NodeMetricMeta(
+      metric: 'humidity2',
+      label: 'Kelembapan udara 2',
+      tabLabel: 'Udara 2',
+      unit: '%',
+      icon: 'drop',
+      tone: 'blue',
+    ),
+  ];
+
+  static const _soilSensors = <_NodeMetricMeta>[
+    _NodeMetricMeta(
+      metric: 'soil_moisture',
+      label: 'Kelembapan tanah',
+      tabLabel: 'Tanah 1',
+      unit: '%',
+      icon: 'leaf',
+      tone: 'green',
+    ),
+    _NodeMetricMeta(
+      metric: 'soil_moisture2',
+      label: 'Kelembapan tanah 2',
+      tabLabel: 'Tanah 2',
+      unit: '%',
+      icon: 'leaf',
+      tone: 'green',
+    ),
+    _NodeMetricMeta(
+      metric: 'soil_moisture3',
+      label: 'Kelembapan tanah 3',
+      tabLabel: 'Tanah 3',
+      unit: '%',
+      icon: 'leaf',
+      tone: 'green',
+    ),
+    _NodeMetricMeta(
+      metric: 'water_level',
+      label: 'Isi tandon',
+      tabLabel: 'Tandon',
+      unit: '%',
+      icon: 'tank',
+      tone: 'blue',
+    ),
+  ];
+
   /// Rentang grafik & ringkasan aktif, dalam jam (24 jam / 7 hari).
   int _rangeHours = 24;
+  late String _chartMetric;
 
   @override
   void initState() {
     super.initState();
+    _chartMetric = widget.node == 'node1' ? 'temperature' : 'soil_moisture';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           widget.controller.session != null &&
@@ -44,14 +135,27 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
     });
   }
 
+  Future<void> _refresh() async {
+    await Future.wait([
+      widget.controller.refresh(),
+      loadWorkspaceForDisplay(widget.controller),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.controller,
     builder: (context, _) {
       final c = widget.controller;
+      final t = GrowviaTokens.of(context);
       final climate = widget.node == 'node1';
       final settings = c.session == null ? null : c.workspace?.settings;
-      final rows = climate
+      final pumpModeLabel = settings?['pump_mode'] == 'manual'
+          ? 'Manual'
+          : settings?['pump_mode'] == 'auto'
+          ? 'Otomatis'
+          : null;
+      final targetRows = climate
           ? <String, String>{
               'Suhu udara':
                   '${settings?['th_suhu_min'] ?? '—'}–${settings?['th_suhu_max'] ?? '—'} °C',
@@ -59,32 +163,15 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
                   '${settings?['th_hum_min'] ?? '—'}–${settings?['th_hum_max'] ?? '—'}%',
             }
           : <String, String>{
-              'Mode pompa': settings?['pump_mode'] == 'manual'
-                  ? 'Manual'
-                  : settings?['pump_mode'] == 'auto'
-                  ? 'Otomatis'
-                  : '—',
+              'Mode pompa': pumpModeLabel ?? '—',
               'Ambang mulai menyiram': '< ${settings?['soil_on'] ?? '—'}%',
               'Ambang berhenti menyiram': '> ${settings?['soil_off'] ?? '—'}%',
               'Tandon minimum': '${settings?['tank_min'] ?? '—'}%',
               'Durasi maksimum': '${settings?['pump_max_run'] ?? '—'} menit',
             };
-      final metrics = climate
-          ? const <(String, String, String, String)>[
-              ('temperature', 'Suhu udara', '°C', 'thermometer'),
-              ('humidity', 'Kelembapan udara', '%', 'drop'),
-              ('temperature2', 'Suhu udara 2', '°C', 'thermometer'),
-              ('humidity2', 'Kelembapan udara 2', '%', 'drop'),
-              ('fan1', 'Kipas', '', 'power'),
-            ]
-          : const <(String, String, String, String)>[
-              ('soil_moisture', 'Kelembapan tanah', '%', 'leaf'),
-              ('soil_moisture2', 'Kelembapan tanah 2', '%', 'leaf'),
-              ('soil_moisture3', 'Kelembapan tanah 3', '%', 'leaf'),
-              ('water_level', 'Isi tandon', '%', 'tank'),
-              ('pump', 'Status pompa', '', 'power'),
-            ];
+      final baseSensors = climate ? _climateSensors : _soilSensors;
       final title = climate ? 'Iklim rumah kaca' : 'Tanah & air';
+      final deviceName = climate ? 'Device 1' : 'Device 2';
       final now = (widget.nowOverride ?? DateTime.now()).toUtc();
       final cutoff = now.subtract(Duration(hours: _rangeHours));
       final rangeLabel = _rangeHours == 24 ? '24 jam' : '7 hari';
@@ -99,285 +186,414 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
       for (final reading in inRange) {
         (byMetric[reading.metric] ??= []).add(reading);
       }
-      // Metrik status (pompa/kipas) bernilai 0/1, tidak digambarkan trennya.
+
+      // Metrik status (pompa/kipas) bernilai 0/1, tampil sebagai baris aktuator.
       const stateMetrics = {'pump', 'fan1'};
-      final primary = climate ? 'temperature' : 'soil_moisture';
-      final primaryLabel = metrics.firstWhere((m) => m.$1 == primary).$2;
-      final summaryEntries = <String, String>{
+      final extraSensors = <_NodeMetricMeta>[
         for (final entry in byMetric.entries)
-          if (!stateMetrics.contains(entry.key))
-            '${entry.value.first.label} (${entry.value.first.unit})':
-                'Terakhir ${_fmt(entry.value.first.value)} · '
-                'Min–maks ${_fmt(_min(entry.value))}–${_fmt(_max(entry.value))} · '
-                'Rata-rata ${_fmt(_avg(entry.value))}',
-      };
+          if (!baseSensors.any((m) => m.metric == entry.key) &&
+              !stateMetrics.contains(entry.key) &&
+              entry.key != 'fan2')
+            _NodeMetricMeta(
+              metric: entry.key,
+              label: entry.value.first.label,
+              tabLabel: entry.value.first.label,
+              unit: entry.value.first.unit,
+              icon: _iconFor(entry.key),
+              tone: _toneFor(entry.key),
+            ),
+      ];
+      final allSensors = [...baseSensors, ...extraSensors];
+      final metricCells = [
+        for (final meta in allSensors)
+          MetricCellData(
+            label: meta.label,
+            unit: meta.unit,
+            icon: meta.icon,
+            tone: meta.tone,
+            reading: _metricReading(c, meta.metric, meta.unit),
+          ),
+      ];
+
+      final actuatorKey = climate ? 'fan1' : 'pump';
+      final actuatorReading = _metricReading(c, actuatorKey, '');
+      final latestNodeReading = inRange.isEmpty
+          ? null
+          : inRange.reduce(
+              (a, b) => a.recordedAt.isAfter(b.recordedAt) ? a : b,
+            );
+      final selectedMeta = allSensors.firstWhere(
+        (m) => m.metric == _chartMetric,
+        orElse: () => allSensors.first,
+      );
+      final selectedSeries = byMetric[selectedMeta.metric] ?? const <Reading>[];
+      final summaryRows = <(String, String)>[
+        for (final meta in allSensors)
+          if ((byMetric[meta.metric] ?? const <Reading>[]).isNotEmpty)
+            (
+              meta.label,
+              'Min ${_fmt(_min(byMetric[meta.metric]!))} · '
+                  'Rata ${_fmt(_avg(byMetric[meta.metric]!))} · '
+                  'Maks ${_fmt(_max(byMetric[meta.metric]!))} ${meta.unit}',
+            ),
+      ];
+
       return Scaffold(
         appBar: AppBar(title: Text(title)),
         body: SafeArea(
           top: false,
-          child: PageBody(
-            children: [
-              PageIntro(
-                eyebrow: climate
-                    ? 'Node1 / Lingkungan tumbuh'
-                    : 'Node2 / Perawatan kebun',
-                title: climate
-                    ? 'Lingkungan tumbuh yang tepat.'
-                    : 'Perhatikan akar dan airnya.',
-                description: climate
-                    ? 'Suhu, kelembapan, dan kipas dalam satu ruang kerja.'
-                    : 'Kondisi akar, persediaan air, dan rencana penyiraman.',
-              ),
-              const SizedBox(height: 20),
-              if (inRange.isEmpty)
-                const Notice(
-                  title: 'Integrasi sensor belum aktif',
-                  message:
-                      'Angka sensor dan status perangkat belum tersedia. Target di bawah adalah konfigurasi, bukan hasil pengukuran.',
-                )
-              else
-                Notice(
-                  title: 'Data sensor tersimpan',
-                  success: true,
-                  message:
-                      '${inRange.length} pembacaan node ini dalam rentang $rangeLabel. Gabungan REST API dan MQTT langsung.',
+          child: RefreshIndicator(
+            onRefresh: c.session == null ? () async {} : _refresh,
+            child: PageBody(
+              children: [
+                GrowviaLiveHeader(
+                  title: deviceName,
+                  subtitle: c.session == null
+                      ? 'Mode pratinjau tanpa akun'
+                      : inRange.isEmpty
+                      ? 'Belum ada pembacaan dalam $rangeLabel'
+                      : '${inRange.length} pembacaan · $rangeLabel · REST & MQTT',
+                  preview: c.session == null,
+                  liveConnected: c.liveConnected,
+                  loading: c.loadingReadings || c.loadingWorkspace,
+                  stampText: latestNodeReading != null
+                      ? formatCompactStamp(latestNodeReading.recordedAt)
+                      : null,
+                  fallbackChipText: 'Perbarui',
+                  onRefresh: _refresh,
                 ),
-              const SizedBox(height: 20),
-              ResponsiveTiles(
-                minimumWidth: 150,
-                children: [
-                  for (final metric in metrics)
-                    MetricCard(
-                      label: metric.$2,
-                      unit: metric.$3,
-                      icon: metric.$4,
-                      reading: _metricReading(c, metric.$1, metric.$3),
-                      valueText: _metricValueText(c, metric.$1, metric.$3),
-                    ),
-                  // Metrik tambahan yang dikirim node tapi belum ada di
-                  // daftar utama (sensor kedua, kipas, dll). Abaikan `fan2` historis.
-                  for (final entry in byMetric.entries)
-                    if (!metrics.any((m) => m.$1 == entry.key) &&
-                        entry.key != 'fan2')
-                      MetricCard(
-                        label: entry.value.first.label,
-                        unit: entry.value.first.unit,
-                        icon: _iconFor(entry.key),
-                        tone: 'neutral',
-                        reading: entry.value.first,
-                      ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              GrowviaSectionHeading(
-                title: climate ? 'Target lingkungan' : 'Rencana penyiraman',
-                subtitle: 'Konfigurasi tersimpan oleh admin',
-              ),
-              if (c.loadingWorkspace) const LinearProgressIndicator(),
-              if (c.workspaceError != null && c.session != null) ...[
-                Notice(
-                  title: 'Konfigurasi belum dimuat',
-                  message: c.workspaceError!,
-                  error: true,
-                ),
-                TextButton.icon(
-                  onPressed: c.loadingWorkspace
-                      ? null
-                      : () => loadWorkspaceForDisplay(c),
-                  icon: const GrowviaIcon('refresh'),
-                  label: const Text('Coba lagi'),
-                ),
-              ],
-              if (c.session == null)
-                const Notice(
-                  title: 'Pratinjau target',
-                  message: 'Masuk untuk membaca konfigurasi yang tersimpan di server. Tidak ada ambang contoh yang dianggap sebagai pengaturan kebun.',
-                )
-              else if (settings != null)
-                Panel(
+                if (c.loadingWorkspace)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: LinearProgressIndicator(),
+                  ),
+                const SizedBox(height: 12),
+
+                // Kartu terpadu semua kanal sensor + status aktuator.
+                FlatCardContainer(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      GrowviaDefinitionList(entries: rows),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Belum dikirim atau diterapkan ke perangkat. Sesuaikan target dengan tanaman dan kondisi setempat.',
-                      ),
-                      if (c.isAdmin) ...[
-                        const SizedBox(height: 16),
-                        OutlinedButton.icon(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => SystemSettingsPage(controller: c),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                        child: Row(
+                          children: [
+                            GrowviaIconTile(
+                              icon: climate ? 'sun' : 'drop',
+                              tone: climate ? 'amber' : 'blue',
+                              size: 30,
                             ),
-                          ),
-                          icon: const GrowviaIcon('settings'),
-                          label: const Text('Atur target dan konfigurasi'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 24),
-              GrowviaSectionHeading(
-                title: 'Grafik pembacaan',
-                subtitle: rangeLabel,
-              ),
-              const SizedBox(height: 8),
-              _RangePills(
-                value: _rangeHours,
-                onChanged: (hours) => setState(() => _rangeHours = hours),
-              ),
-              const SizedBox(height: 16),
-              // Grafik metrik utama selalu tampil, kosong pun mengikuti
-              // konvensi `<x-empty-chart>` di web.
-              ReadingChart(
-                key: Key('node-chart-$primary'),
-                title: '$primaryLabel · $rangeLabel',
-                readings: byMetric[primary] ?? const [],
-                accentColor: climate
-                    ? GrowviaTokens.of(context).amber
-                    : GrowviaTokens.of(context).green,
-              ),
-              for (final entry in byMetric.entries)
-                if (entry.key != primary &&
-                    !stateMetrics.contains(entry.key)) ...[
-                  const SizedBox(height: 12),
-                  ReadingChart(
-                    title: '${entry.value.first.label} · $rangeLabel',
-                    readings: entry.value,
-                    accentColor:
-                        entry.key == 'humidity' ||
-                            entry.key == 'humidity2' ||
-                            entry.key == 'water_level'
-                        ? GrowviaTokens.of(context).blue
-                        : entry.key == 'temperature2'
-                        ? GrowviaTokens.of(context).amber
-                        : GrowviaTokens.of(context).green,
-                  ),
-                ],
-              const SizedBox(height: 24),
-              GrowviaSectionHeading(
-                title: 'Ringkasan rentang',
-                subtitle: rangeLabel,
-              ),
-              const SizedBox(height: 12),
-              Panel(
-                child: summaryEntries.isEmpty
-                    ? const Text('Belum ada pembacaan pada rentang ini.')
-                    : GrowviaDefinitionList(entries: summaryEntries),
-              ),
-              if (!climate) ...[
-                const SizedBox(height: 20),
-                Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Kontrol pompa',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: null,
-                        icon: const GrowviaIcon('power'),
-                        label: const Text('Nyalakan manual'),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Kontrol dan riwayat pompa belum tersedia. Menyimpan konfigurasi tidak menyalakan pompa.',
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              // Catatan singkat yang sama dengan aside di
-              // `petani/node1.blade.php` dan `petani/node2.blade.php`.
-              Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      climate ? 'Catatan kebun' : 'Perawatan sederhana',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 1.2,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      climate
-                          ? 'Udaranya juga perlu diperhatikan.'
-                          : 'Cek tandon berkala ya.',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      climate
-                          ? 'Ventilasi, naungan, dan jarak tanam ikut memengaruhi tempat tumbuh. Sesuaikan perawatan dengan jenis tanamanmu.'
-                          : 'Pastikan air cukup dan selang tidak mampet. Kabari admin kalau ada yang bocor atau pompa bermasalah.',
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: GrowviaTextLink(
-                        label: climate
-                            ? 'Baca panduan'
-                            : 'Panduan penyiraman',
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => Scaffold(
-                              appBar: AppBar(title: const Text('Edukasi')),
-                              body: const SafeArea(
-                                top: false,
-                                child: GuidePage(),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Pembacaan terkini',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    climate
+                                        ? 'Dua titik suhu, udara & kipas'
+                                        : 'Media tanam, tandon & pompa',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: t.secondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                      Container(height: 1, color: t.line),
+                      FlatMetricPairGrid(
+                        metrics: metricCells,
+                        showTimestamp: true,
+                      ),
+                      Container(height: 1, color: t.line),
+                      NodeActuatorControlSection(
+                        controller: c,
+                        node: widget.node,
+                        actuator: actuatorKey,
+                        label: climate ? 'Kipas' : 'Status pompa',
+                        reading: actuatorReading,
+                        actionKey: Key('control-$actuatorKey'),
+                        modeKey: climate ? null : const Key('control-pump-mode'),
+                        supportsAutoMode: !climate,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              GrowviaLinkTile(
-                title: 'Belajar dari kebun',
-                subtitle: climate
-                    ? 'Ventilasi, naungan, dan kebutuhan tanaman.'
-                    : 'Kalibrasi tanah, drainase, dan perawatan tandon.',
-                icon: 'book',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(title: const Text('Edukasi')),
+
+                if (inRange.isEmpty && c.session != null) ...[
+                  const SizedBox(height: 12),
+                  GrowviaConnectionNotice(
+                    onTap: c.isAdmin
+                        ? () => _open(
+                            context,
+                            SystemSettingsPage(controller: c),
+                          )
+                        : null,
+                  ),
+                ] else if (c.session == null) ...[
+                  const SizedBox(height: 12),
+                  const Notice(
+                    title: 'Integrasi sensor belum aktif',
+                    message:
+                        'Angka sensor dan status perangkat belum tersedia. Target di bawah adalah konfigurasi, bukan hasil pengukuran.',
+                  ),
+                ],
+                const SizedBox(height: 16),
+
+                // Bagian grafik dengan pemilih rentang & kanal metrik datar.
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                    final rangePills = _RangePills(
+                      value: _rangeHours,
+                      onChanged: (hours) => setState(() => _rangeHours = hours),
+                    );
+                    if (scale > 1.35 || constraints.maxWidth < 310) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Grafik pembacaan',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          rangePills,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Grafik pembacaan',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        rangePills,
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                MetricTabBar(
+                  tabs: [
+                    for (final meta in allSensors)
+                      MetricTabItem(
+                        id: meta.metric,
+                        label: meta.tabLabel,
+                        icon: meta.icon,
+                        tone: meta.tone,
+                      ),
+                  ],
+                  selected: selectedMeta.metric,
+                  onSelect: (metric) => setState(() => _chartMetric = metric),
+                ),
+                const SizedBox(height: 8),
+                if (selectedSeries.isEmpty)
+                  GrowviaEmptyChart(
+                    key: Key('node-chart-${selectedMeta.metric}'),
+                    title: 'Tren ${selectedMeta.label}',
+                    subtitle: 'Riwayat pembacaan sensor',
+                    node: deviceName,
+                    period: rangeLabel,
+                    cta: c.session == null
+                        ? null
+                        : GrowviaTextLink(
+                            label: 'Perbarui data',
+                            icon: 'refresh',
+                            onTap: c.loadingReadings || c.loadingWorkspace
+                                ? null
+                                : _refresh,
+                          ),
+                  )
+                else
+                  ReadingChart(
+                    key: Key('node-chart-${selectedMeta.metric}'),
+                    title: '${selectedMeta.label} · $rangeLabel',
+                    readings: selectedSeries,
+                    accentColor: t.tone(selectedMeta.tone).foreground,
+                  ),
+
+                if (summaryRows.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  FlatCardContainer(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
+                          child: Text(
+                            'Ringkasan $rangeLabel',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Container(height: 1, color: t.line),
+                        for (var i = 0; i < summaryRows.length; i++) ...[
+                          if (i > 0) Container(height: 1, color: t.line),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  summaryRows[i].$1,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: t.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  summaryRows[i].$2,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.secondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+
+                // Kartu Target lingkungan / Rencana penyiraman.
+                FlatCardContainer(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                        child: Row(
+                          children: [
+                            GrowviaIconTile(
+                              icon: 'settings',
+                              tone: climate ? 'amber' : 'blue',
+                              size: 30,
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                climate
+                                    ? 'Target lingkungan'
+                                    : 'Rencana penyiraman',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            if (c.isAdmin && settings != null)
+                              GrowviaTextLink(
+                                label: 'Atur',
+                                onTap: () => _open(
+                                  context,
+                                  SystemSettingsPage(controller: c),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(height: 1, color: t.line),
+                      if (c.session == null)
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            'Masuk untuk membaca konfigurasi target yang tersimpan di server.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: t.secondary,
+                            ),
+                          ),
+                        )
+                      else if (c.workspaceError != null && settings == null)
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.workspaceError!,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              GrowviaTextLink(
+                                label: 'Coba lagi',
+                                icon: 'refresh',
+                                onTap: c.loadingWorkspace
+                                    ? null
+                                    : () => loadWorkspaceForDisplay(c),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: GrowviaDefinitionList(entries: targetRows),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Satu tautan panduan ringkas menuju modul edukasi SNI cabai rawit.
+                GrowviaLinkTile(
+                  title: climate
+                      ? 'Panduan iklim cabai rawit'
+                      : 'Panduan media & irigasi cabai rawit',
+                  subtitle: climate
+                      ? 'Target 25–30 °C & 60–80% RH serta ventilasi greenhouse.'
+                      : 'Lembap 60–80%, pH 6,0–6,8 & mutu panen SNI 4480:2016.',
+                  icon: 'book',
+                  onTap: () => _open(
+                    context,
+                    Scaffold(
+                      appBar: AppBar(title: const Text('Edukasi Cabai Rawit')),
                       body: const SafeArea(top: false, child: GuidePage()),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     },
   );
 
-  static double _min(List<Reading> list) =>
-      list.map((r) => r.value).reduce((a, b) => a < b ? a : b);
+  void _open(BuildContext context, Widget page) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
-  /// Pembacaan terbaru untuk satu metrik. Metrik status (unit kosong di
-  /// daftar) dicocokkan tanpa peduli unit karena nilainya `state`.
   Reading? _metricReading(AppController c, String metric, String unit) {
     if (c.session == null) return null;
     for (final r in c.readings) {
-      if (r.node == widget.node && r.metric == metric && (unit.isEmpty || r.unit == unit)) {
+      if (r.node == widget.node &&
+          r.metric == metric &&
+          (unit.isEmpty || r.unit == unit)) {
         return unit.isEmpty
             ? Reading(
                 id: r.id,
@@ -393,12 +609,8 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
     return null;
   }
 
-  String? _metricValueText(AppController c, String metric, String unit) {
-    if (unit.isNotEmpty) return null;
-    final reading = _metricReading(c, metric, unit);
-    if (reading == null) return null;
-    return reading.value >= 0.5 ? 'Menyala' : 'Mati';
-  }
+  static double _min(List<Reading> list) =>
+      list.map((r) => r.value).reduce((a, b) => a < b ? a : b);
 
   static double _max(List<Reading> list) =>
       list.map((r) => r.value).reduce((a, b) => a > b ? a : b);
@@ -411,15 +623,20 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
       : value.toStringAsFixed(1);
 
   static String _iconFor(String metric) => switch (metric) {
-    'temperature2' => 'thermometer',
-    'humidity2' => 'drop',
-    final m when m.startsWith('soil_moisture') => 'leaf',
-    final m when m.startsWith('fan') => 'power',
+    'temperature' || 'temperature2' => 'thermometer',
+    'humidity' || 'humidity2' => 'drop',
+    'water_level' => 'tank',
+    final m when m.startsWith('fan') || m == 'pump' => 'power',
     _ => 'leaf',
+  };
+
+  static String _toneFor(String metric) => switch (metric) {
+    'temperature' || 'temperature2' => 'amber',
+    'humidity' || 'humidity2' || 'water_level' => 'blue',
+    _ => 'green',
   };
 }
 
-/// Pil rentang gaya `.chart-period` web: kecil, garis tipis, terpilih hijau.
 class _RangePills extends StatelessWidget {
   const _RangePills({required this.value, required this.onChanged});
 
@@ -431,48 +648,48 @@ class _RangePills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = GrowviaTokens.of(context);
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: t.soft,
-        border: Border.all(color: t.line),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (hours, label) in _options) _pill(t, hours, label),
-        ],
-      ),
-    );
-  }
-
-  Widget _pill(GrowviaTokens t, int hours, String label) {
-    final selected = hours == value;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: () => onChanged(hours),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 38),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? t.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: selected ? Border.all(color: t.controlLine) : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? t.green : t.secondary,
+    return Wrap(
+      spacing: 6,
+      children: [
+        for (final (hours, label) in _options)
+          Semantics(
+            button: true,
+            selected: hours == value,
+            child: Material(
+              color: hours == value ? t.paleGreen : t.surface,
+              borderRadius: BorderRadius.circular(999),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onChanged(hours),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: hours == value ? t.successLine : t.line,
+                      width: hours == value ? 1.3 : 1,
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: hours == value
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                      color: hours == value ? t.green : t.secondary,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

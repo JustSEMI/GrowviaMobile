@@ -183,7 +183,11 @@ void main() {
       'page': '3',
     });
     expect(await api.systemSettings('old'), {'pump_mode': 'auto'});
-    await api.saveSystemSettings('old', 'notifications', {'notif_pompa': true});
+    final savedSettings = await api.saveSystemSettings('old', 'notifications', {
+      'notif_pompa': true,
+    });
+    expect(savedSettings.settings, {'pump_mode': 'auto'});
+    expect(savedSettings.published, isNull);
     expect(jsonDecode(requests.last.body), {
       'section': 'notifications',
       'values': {'notif_pompa': true},

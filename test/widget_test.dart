@@ -78,7 +78,7 @@ void main() {
     expect(find.text('Belum ada riwayat sensor'), findsOneWidget);
     await tester.tap(find.text('Edukasi').last);
     await tester.pumpAndSettle();
-    expect(find.text('Kenali kebunmu'), findsOneWidget);
+    expect(find.text('Panduan Cabai Rawit'), findsOneWidget);
     await tester.tap(find.text('Pengaturan').last);
     await tester.pumpAndSettle();
     expect(find.text('Pengaturan perangkat ini'), findsOneWidget);

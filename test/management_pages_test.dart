@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:growvia_mobile/core/app_controller.dart';
 import 'package:growvia_mobile/core/theme.dart';
+import 'package:growvia_mobile/data/backup_import_bridge.dart';
 import 'package:growvia_mobile/features/users_page.dart';
 import 'package:growvia_mobile/features/activity_page.dart';
 import 'package:growvia_mobile/features/account_page.dart';
@@ -69,9 +70,18 @@ Map<String, dynamic> page(
   },
 };
 
+class _FakeBackupPicker implements BackupImportBridge {
+  _FakeBackupPicker(this.file);
+  final PickedBackupFile? file;
+
+  @override
+  Future<PickedBackupFile?> pickBackupFile() async => file;
+}
+
 class Harness {
-  Harness({this.role = 'admin', this.handler}) {
+  Harness({this.role = 'admin', this.handler, this.backupPicker}) {
     app = AppController(
+      backupImportBridge: backupPicker ?? const BackupImportBridge(),
       client: MockClient((request) async {
         requests.add(request);
         if (request.url.path.endsWith('/auth/login')) {
@@ -117,12 +127,35 @@ class Harness {
             'web_supported': true,
           });
         }
+        if (request.url.path.endsWith('/backups')) {
+          return jsonResponse({
+            'backups': [
+              {
+                'name': 'growvia-20261112-063000.sql',
+                'size': 24576,
+                'created_at': '2026-11-12T06:30:00+00:00',
+              },
+            ],
+            'state': {
+              'last_run': '2026-11-12T06:30:00+00:00',
+              'last_status': 'ok',
+              'last_error': null,
+              'last_file': 'growvia-20261112-063000.sql',
+            },
+            'schedule': {
+              'backup_schedule': 'daily@02:30',
+              'backup_keep_days': '7',
+            },
+            'formats': ['sql', 'sql.gz', 'tgz'],
+          });
+        }
         return jsonResponse({'message': 'Unexpected test request'}, 500);
       }),
     );
   }
   final String role;
   final FutureOr<http.Response?> Function(http.Request)? handler;
+  final BackupImportBridge? backupPicker;
   final requests = <http.Request>[];
   late final AppController app;
   Future<void> start({bool login = true}) async {
@@ -411,7 +444,7 @@ void main() {
     h.app.dispose();
   });
 
-  testWidgets('activity filters validate dates, use UTC and show safe labels', (
+  testWidgets('activity filters validate dates, show GMT+7 and safe labels', (
     tester,
   ) async {
     final h = Harness(
@@ -445,7 +478,7 @@ void main() {
     await tap(tester, 'activity-apply');
     expect(h.requests.last.url.queryParameters['from'], '2026-09-01');
     expect(h.requests.last.url.queryParameters['action'], 'user.created');
-    await reveal(tester, find.text('2026-09-17 01:30 UTC'));
+    await reveal(tester, find.text('2026-09-17 08:30 GMT+7'));
     expect(find.text('Kolom: Nama, Email'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     h.app.dispose();
@@ -519,7 +552,7 @@ void main() {
   );
 
   testWidgets(
-    'sessions use UTC, require confirmation, and reload after revoke',
+    'sessions show GMT+7, require confirmation, and reload after revoke',
     (tester) async {
       final h = Harness(
         handler: (r) => r.url.path.endsWith('/revoke-others')
@@ -532,7 +565,7 @@ void main() {
       );
       await h.start();
       await mount(tester, SessionsPage(controller: h.app));
-      await reveal(tester, find.text('Aktif terakhir: 2026-09-17 01:30 UTC'));
+      await reveal(tester, find.text('Aktif terakhir: 2026-09-17 08:30 GMT+7'));
       await enter(tester, 'sessions-password', 'test-password');
       await tap(tester, 'sessions-revoke');
       expect(h.requests.where((r) => r.method == 'POST'), isEmpty);
@@ -627,6 +660,55 @@ void main() {
         'soil',
       );
       expect(h.requests.every((r) => !r.body.contains('mqtt')), true);
+      await tester.pumpWidget(const SizedBox());
+      h.app.dispose();
+    },
+  );
+
+  testWidgets(
+    'settings surface MQTT publish status for hardware sections',
+    (tester) async {
+      final stored = Map<String, String>.of(settings);
+      var mqttPublished = true;
+      final h = Harness(
+        handler: (r) {
+          if (!r.url.path.endsWith('/settings')) return null;
+          if (r.method == 'PATCH') {
+            final body = jsonDecode(r.body) as Map;
+            for (final entry in (body['values'] as Map).entries) {
+              stored[entry.key as String] = '${entry.value}';
+            }
+            return jsonResponse({
+              'settings': stored,
+              'published': mqttPublished,
+              'message': 'Saved',
+            });
+          }
+          return jsonResponse({'settings': stored});
+        },
+      );
+      await h.start();
+      await mount(tester, SystemSettingsPage(controller: h.app));
+
+      await enter(tester, 'setting-soil_on', '10');
+      await tap(tester, 'settings-save-soil');
+      expect(
+        find.text(
+          'Konfigurasi Tanah & pompa disimpan dan dikirim ke perangkat via MQTT.',
+        ),
+        findsOneWidget,
+      );
+
+      mqttPublished = false;
+      await enter(tester, 'setting-soil_on', '15');
+      await tap(tester, 'settings-save-soil');
+      expect(
+        find.text(
+          'Konfigurasi Tanah & pompa tersimpan di server, tetapi broker MQTT belum terjangkau untuk mengirim ke perangkat.',
+        ),
+        findsOneWidget,
+      );
+
       await tester.pumpWidget(const SizedBox());
       h.app.dispose();
     },
@@ -977,6 +1059,7 @@ void main() {
         AccountPage(controller: h.app),
         SessionsPage(controller: h.app),
         SystemSettingsPage(controller: h.app),
+        BackupPage(controller: h.app),
       ];
       addTearDown(() => tester.view.resetPhysicalSize());
       addTearDown(() => tester.view.resetDevicePixelRatio());
@@ -1129,6 +1212,71 @@ void main() {
     expect(find.text('Berkas backup dihapus.'), findsOneWidget);
     expect(deleted, 1);
     expect(find.byKey(const Key('backup-delete-growvia-20261112-063000.sql')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    h.app.dispose();
+  });
+
+  testWidgets('importing and restoring database confirm and update server state', (
+    tester,
+  ) async {
+    var imported = 0;
+    var restored = 0;
+    final h = Harness(
+      backupPicker: _FakeBackupPicker(
+        PickedBackupFile(
+          name: 'custom-restore.sql',
+          bytes: utf8.encode("-- MariaDB dump\nINSERT INTO settings VALUES ('tank_min', '20');\n"),
+        ),
+      ),
+      handler: (request) {
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/backups/import') {
+          imported++;
+          expect(request.body, contains('custom-restore.sql'));
+          expect(request.body, contains('INSERT INTO settings'));
+          return jsonResponse({
+            'backup': {
+              'name': 'growvia-20261205-120000.sql',
+              'size': 64,
+              'created_at': '2026-12-05T12:00:00+00:00',
+            },
+            'message': 'Database berhasil diimpor dan dipulihkan.',
+          });
+        }
+        if (request.method == 'POST' &&
+            request.url.path ==
+                '/api/v1/backups/growvia-20261112-063000.sql/restore') {
+          restored++;
+          return jsonResponse({
+            'message':
+                'Database berhasil dipulihkan dari growvia-20261112-063000.sql.',
+          });
+        }
+        if (request.url.path.endsWith('/backups')) {
+          return jsonResponse(backupPayload);
+        }
+        return null;
+      },
+    );
+    await h.start();
+    await mount(tester, BackupPage(controller: h.app));
+
+    await tap(tester, 'backup-import-btn');
+    expect(find.text('Impor database sekarang?'), findsOneWidget);
+    await tap(tester, 'management-confirm');
+    expect(imported, 1);
+    expect(find.text('Database berhasil diimpor dan dipulihkan.'), findsOneWidget);
+
+    await tap(tester, 'backup-restore-growvia-20261112-063000.sql');
+    expect(find.text('Pulihkan database?'), findsOneWidget);
+    await tap(tester, 'management-confirm');
+    expect(restored, 1);
+    expect(
+      find.text(
+        'Database berhasil dipulihkan dari growvia-20261112-063000.sql.',
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
     h.app.dispose();
   });

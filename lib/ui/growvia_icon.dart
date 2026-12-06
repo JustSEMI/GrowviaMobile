@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'growvia_icons.dart';
 import 'svg_path.dart';
 
-/// Ikon Growvia, digambar dari geometri yang sama dengan web.
+/// Ikon Growvia (Lucide Icons), digambar dari geometri yang sama dengan web.
 ///
-/// Web memakai `resources/views/components/icon.blade.php` (SVG `fill`,
+/// Web memakai `resources/views/components/icon.blade.php` (SVG `stroke`,
 /// viewBox 24x24). Widget ini merender jalur yang sama lewat [CustomPaint],
-/// sehingga bentuk ikon di mobile identik dengan web, bukan ikon Material.
+/// sehingga bentuk ikon di mobile identik dengan web.
 class GrowviaIcon extends StatelessWidget {
   const GrowviaIcon(
     this.name, {
@@ -41,14 +41,18 @@ class GrowviaIcon extends StatelessWidget {
         color ?? IconTheme.of(context).color ?? DefaultTextStyle.of(context).style.color;
     final path = _IconPathCache.pathFor(name);
 
-    Widget painter = SizedBox.square(
-      dimension: size,
-      child: CustomPaint(
-        painter: _GrowviaIconPainter(
-          path: path,
-          color: resolved ?? const Color(0xff000000),
+    Widget painter = Align(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: SizedBox.square(
+        dimension: size,
+        child: CustomPaint(
+          painter: _GrowviaIconPainter(
+            path: path,
+            color: resolved ?? const Color(0xff000000),
+          ),
+          isComplex: false,
         ),
-        isComplex: false,
       ),
     );
 
@@ -77,7 +81,7 @@ abstract final class _IconPathCache {
         'Ikon tidak dikenal. Tersedia: ${growviaIconPaths.keys.join(', ')}',
       );
     }
-    return parseSvgPath(source)..fillType = PathFillType.evenOdd;
+    return parseSvgPath(source);
   });
 
   /// Dipakai test untuk memastikan setiap ikon bisa diparse.
@@ -109,7 +113,10 @@ class _GrowviaIconPainter extends CustomPainter {
       path,
       Paint()
         ..color = color
-        ..style = PaintingStyle.fill
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
         ..isAntiAlias = true,
     );
     canvas.restore();

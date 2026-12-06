@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
@@ -14,20 +16,29 @@ import 'dashboard_page.dart';
 import 'guide_page.dart';
 import 'history_page.dart';
 import 'node_detail_page.dart';
+import 'notifications_page.dart';
 import 'sessions_page.dart';
 import 'settings_page.dart';
 import 'system_settings_page.dart';
 import 'users_page.dart';
 
 class WorkspacePage extends StatefulWidget {
-  const WorkspacePage({required this.controller, super.key});
+  const WorkspacePage({
+    required this.controller,
+    this.autoRefresh = false,
+    super.key,
+  });
   final AppController controller;
+  final bool autoRefresh;
   @override
   State<WorkspacePage> createState() => _WorkspacePageState();
 }
 
-class _WorkspacePageState extends State<WorkspacePage> {
+class _WorkspacePageState extends State<WorkspacePage>
+    with WidgetsBindingObserver {
   int _tab = 0;
+  Timer? _autoRefreshTimer;
+  bool _foreground = true;
   static const _labels = ['Kebun', 'Riwayat', 'Edukasi', 'Pengaturan'];
   // Ikon Growvia yang sama dengan <x-icon> di web.
   static const _icons = ['grid', 'chart', 'book', 'settings'];
@@ -35,11 +46,70 @@ class _WorkspacePageState extends State<WorkspacePage> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _syncAutoRefreshTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.controller.session != null) {
         loadWorkspaceForDisplay(widget.controller);
+        if (widget.autoRefresh) {
+          unawaited(
+            widget.controller.loadNotifications(triggerSystemAlerts: false),
+          );
+        }
       }
     });
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkspacePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    if (oldWidget.autoRefresh != widget.autoRefresh ||
+        oldWidget.controller != widget.controller) {
+      _syncAutoRefreshTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (active == _foreground) return;
+    _foreground = active;
+    _syncAutoRefreshTimer();
+    final c = widget.controller;
+    if (active && widget.autoRefresh && !c.preview && c.session != null) {
+      c.refresh(silent: true);
+      unawaited(c.loadNotifications(triggerSystemAlerts: true));
+    }
+  }
+
+  void _syncAutoRefreshTimer() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+    if (!widget.autoRefresh || !_foreground) return;
+    _autoRefreshTimer = Timer.periodic(AppController.autoRefreshInterval, (_) {
+      final c = widget.controller;
+      if (!mounted || !_foreground || c.preview || c.session == null) return;
+      c.refresh(silent: true);
+      unawaited(c.loadNotifications(triggerSystemAlerts: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+    widget.controller.removeListener(_onControllerChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   void _open(Widget page) =>
@@ -53,13 +123,15 @@ class _WorkspacePageState extends State<WorkspacePage> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const GrowviaIcon('logout', size: 26),
+        icon: const Center(
+          child: GrowviaIconTile(icon: 'logout', tone: 'red', size: 42),
+        ),
         title: const Text('Keluar dari akun?'),
         content: const Text(
           'Data akun akan dihapus dari tampilan perangkat ini. Token sesi juga akan dicabut di server jika koneksi tersedia.',
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Batal'),
           ),
@@ -191,12 +263,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
               selected: _tab == 0,
             ),
             link(
-              'Iklim · Device 1',
+              'Device 1',
               'sun',
               () => _open(NodeDetailPage(controller: c, node: 'node1')),
             ),
             link(
-              'Tanah & air · Device 2',
+              'Device 2',
               'drop',
               () => _open(NodeDetailPage(controller: c, node: 'node2')),
             ),
@@ -549,16 +621,11 @@ class _PreferencesPage extends StatelessWidget {
   final AppController controller;
   final bool active;
 
-  Future<void> _pushPage(BuildContext context, Widget page) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final session = c.session;
+    final showForms = session != null && !c.preview;
 
     return PageBody(
       children: [
@@ -566,13 +633,13 @@ class _PreferencesPage extends StatelessWidget {
           eyebrow: c.isAdmin
               ? 'Kelola / Pengaturan'
               : 'Panel petani / Pengaturan',
-          title: session != null ? 'Atur-atur kebunmu.' : 'Preferensi aplikasi.',
-          description: session != null
+          title: showForms ? 'Atur-atur kebunmu.' : 'Preferensi aplikasi.',
+          description: showForms
               ? 'Urus akun, koneksi, dan settingan tempat tumbuh langsung di sini.'
               : 'Atur koneksi server, tema tampilan, dan informasi versi aplikasi.',
         ),
         const SizedBox(height: 16),
-        if (session == null) ...[
+        if (!showForms) ...[
           const Notice(
             title: 'Mode pratinjau',
             message:
@@ -584,64 +651,23 @@ class _PreferencesPage extends StatelessWidget {
             name: session.name,
             email: session.email,
             isAdmin: c.isAdmin,
-            onTap: () => _pushPage(context, AccountPage(controller: c)),
           ),
           const SizedBox(height: 14),
-          GrowviaPanel(
-            title: 'Akun & keamanan',
-            subtitle: 'Identitas akun, kata sandi, dan sesi aktif.',
-            padding: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SettingsNavRow(
-                  number: '01',
-                  icon: 'users',
-                  tone: 'green',
-                  title: 'Profil kamu',
-                  subtitle: 'Nama tampilan dan alamat email akun',
-                  onTap: () => _pushPage(context, AccountPage(controller: c)),
-                ),
-                _SettingsNavRow(
-                  number: '02',
-                  icon: 'shield',
-                  tone: 'blue',
-                  title: 'Kata sandi',
-                  subtitle: 'Perbarui sandi akun secara berkala',
-                  onTap: () => _pushPage(
-                    context,
-                    AccountPage(controller: c, focusPassword: true),
-                  ),
-                ),
-                _SettingsNavRow(
-                  number: '03',
-                  icon: 'clock',
-                  tone: 'neutral',
-                  title: 'Sesi perangkat',
-                  subtitle: 'Cek dan keluarkan perangkat yang terhubung',
-                  isLast: !(c.isAdmin && !c.preview),
-                  onTap: () => _pushPage(context, SessionsPage(controller: c)),
-                ),
-                if (c.isAdmin && !c.preview)
-                  _SettingsNavRow(
-                    number: '08',
-                    icon: 'archive',
-                    tone: 'neutral',
-                    title: 'Backup database',
-                    subtitle: 'Unduh cadangan SQL dan atur jadwal otomatis',
-                    isLast: true,
-                    onTap: () => _pushPage(context, BackupPage(controller: c)),
-                  ),
-              ],
-            ),
-          ),
-          if (c.isAdmin && !c.preview) ...[
+          AccountPage(controller: c, embedded: true),
+          const SizedBox(height: 14),
+          SessionsPage(controller: c, embedded: true, active: active),
+          if (c.isAdmin) ...[
             const SizedBox(height: 14),
             SystemSettingsPage(
               controller: c,
               embedded: true,
               active: active,
             ),
+            const SizedBox(height: 14),
+            BackupPage(controller: c, embedded: true, active: active),
+          ] else ...[
+            const SizedBox(height: 14),
+            _FarmerNotificationsCard(controller: c),
           ],
           const SizedBox(height: 14),
           const _SecurityTipsCard(),
@@ -657,18 +683,158 @@ class _PreferencesPage extends StatelessWidget {
   }
 }
 
+class _FarmerNotificationsCard extends StatefulWidget {
+  const _FarmerNotificationsCard({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_FarmerNotificationsCard> createState() =>
+      _FarmerNotificationsCardState();
+}
+
+class _FarmerNotificationsCardState extends State<_FarmerNotificationsCard> {
+  bool _testing = false;
+  String? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.controller.areAndroidNotificationsEnabled();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final t = GrowviaTokens.of(context);
+    final enabled = c.androidNotificationsEnabled == true;
+    final unread = c.unreadNotifications;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const GrowviaIconTile(icon: 'bell', tone: 'green', size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Notifikasi perangkat Android',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: t.ink,
+                          ),
+                        ),
+                        GrowviaBadge(
+                          enabled ? 'Siap tampil' : 'Perlu izin',
+                          tone: enabled ? 'green' : 'amber',
+                          uppercase: false,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Peringatan pompa, batas tandon, dan node offline tampil otomatis di perangkat ini.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: t.secondary,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!enabled)
+                FilledButton(
+                  onPressed: () async {
+                    final ok = await c.requestAndroidNotificationPermission();
+                    if (!mounted) return;
+                    setState(() {
+                      _note = ok
+                          ? 'Notifikasi perangkat Android aktif.'
+                          : 'Izin notifikasi belum diberikan.';
+                    });
+                  },
+                  child: const Text('Aktifkan notifikasi Android'),
+                ),
+              OutlinedButton(
+                onPressed: _testing
+                    ? null
+                    : () async {
+                        setState(() => _testing = true);
+                        final ok = await c.sendTestNotification();
+                        if (!mounted) return;
+                        setState(() {
+                          _testing = false;
+                          _note = ok
+                              ? 'Notifikasi uji dikirim ke perangkat ini.'
+                              : 'Izin notifikasi perangkat belum diberikan.';
+                        });
+                      },
+                child: Text(_testing ? 'Mengirim...' : 'Uji notifikasi'),
+              ),
+              TextButton(
+                key: const Key('farmer-notif-center'),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NotificationsPage(controller: c),
+                    ),
+                  );
+                },
+                child: Text(
+                  unread > 0
+                      ? 'Lihat pusat notifikasi ($unread baru)'
+                      : 'Lihat pusat notifikasi',
+                ),
+              ),
+            ],
+          ),
+          if (_note != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _note!,
+              style: TextStyle(
+                fontSize: 12,
+                color: enabled ? t.green : t.secondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _AccountSummaryCard extends StatelessWidget {
   const _AccountSummaryCard({
     required this.name,
     required this.email,
     required this.isAdmin,
-    required this.onTap,
   });
 
   final String name;
   final String email;
   final bool isAdmin;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -681,217 +847,104 @@ class _AccountSummaryCard extends StatelessWidget {
       dot: true,
     );
 
-    return Material(
-      color: t.surface,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: t.avatarSurface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: t.avatarLine, width: 1.5),
-                    ),
-                    child: Center(
-                      child: Text(
-                        initial,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: t.avatarInk,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'AKUN AKTIF',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.9,
-                                  color: t.muted,
-                                ),
-                              ),
-                            ),
-                            if (scale <= 1.3) ...[
-                              const SizedBox(width: 8),
-                              roleBadge,
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                            color: t.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            GrowviaIcon('mail', size: 13, color: t.muted),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                email,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: t.secondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (scale > 1.3) ...[
-                const SizedBox(height: 10),
-                Align(alignment: Alignment.centerLeft, child: roleBadge),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsNavRow extends StatelessWidget {
-  const _SettingsNavRow({
-    required this.number,
-    required this.icon,
-    required this.tone,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.isLast = false,
-  });
-
-  final String number;
-  final String icon;
-  final String tone;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = GrowviaTokens.of(context);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final numberChip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    return Container(
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: t.soft,
-        borderRadius: BorderRadius.circular(6),
+        color: t.surface,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: t.line),
       ),
-      child: Text(
-        number,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: t.muted,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-                child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: t.avatarSurface,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: t.avatarLine, width: 1.5),
+                ),
+                child: Center(
+                  child: Text(
+                    initial,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: t.avatarInk,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    GrowviaIconTile(icon: icon, tone: tone, size: 36),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (scale > 1.35) ...[
-                            numberChip,
-                            const SizedBox(height: 6),
-                          ],
-                          Text(
-                            title,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'AKUN AKTIF',
                             style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              color: t.ink,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.9,
+                              color: t.muted,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle,
+                        ),
+                        if (scale <= 1.3) ...[
+                          const SizedBox(width: 8),
+                          roleBadge,
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: t.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        GrowviaIcon('mail', size: 13, color: t.muted),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            email,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12.5,
                               color: t.secondary,
-                              height: 1.35,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    if (scale <= 1.35) ...[
-                      const SizedBox(width: 8),
-                      numberChip,
-                    ],
-                    const SizedBox(width: 6),
-                    GrowviaIcon('arrow', size: 15, color: t.muted),
                   ],
                 ),
               ),
-            ),
+            ],
           ),
-        ),
-        if (!isLast) Divider(height: 1, color: t.line),
-      ],
+          if (scale > 1.3) ...[
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.centerLeft, child: roleBadge),
+          ],
+        ],
+      ),
     );
   }
 }

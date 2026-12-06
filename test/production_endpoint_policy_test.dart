@@ -15,12 +15,7 @@ void main() {
     () {
       const policy = ApiEndpoint(allowDebugHttp: true);
       expect(policy.localHttpAllowed, kDebugMode);
-      expect(
-        policy.defaultBaseUrl,
-        kDebugMode
-            ? 'http://127.0.0.1:8000/api/v1'
-            : ApiEndpoint.productionBaseUrl,
-      );
+      expect(policy.defaultBaseUrl, ApiEndpoint.productionBaseUrl);
       expect(Uri.parse(ApiEndpoint.productionBaseUrl).scheme, 'https');
       expect(
         const ApiEndpoint(allowDebugHttp: false).validate(

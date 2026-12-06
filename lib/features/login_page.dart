@@ -108,55 +108,71 @@ class _LoginPageState extends State<LoginPage> {
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 440),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: t.storySurface,
-                                    border: Border.all(color: t.line),
-                                    borderRadius: BorderRadius.circular(18),
+                            child: Container(
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: t.surface,
+                                border: Border.all(color: t.line),
+                                borderRadius: BorderRadius.circular(22),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: t.scrim.withValues(alpha: 0.05),
+                                    blurRadius: 20,
+                                    offset: const Offset(0, 8),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Brand(),
-                                          ],
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      18,
+                                      18,
+                                      18,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: t.storySurface,
+                                      border: Border(
+                                        bottom: BorderSide(color: t.line),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Brand(),
+                                              const SizedBox(height: 8),
+                                              _accessBadge(context),
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                      SizedBox(
-                                        width: 84,
-                                        height: 56,
-                                        child: const GrowviaGardenArt(
-                                          height: 56,
+                                        const SizedBox(width: 10),
+                                        const SizedBox(
+                                          width: 88,
+                                          height: 60,
+                                          child: GrowviaGardenArt(height: 60),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 14),
-                                Container(
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: t.surface,
-                                    border: Border.all(color: t.line),
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: t.scrim.withValues(alpha: 0.04),
-                                        blurRadius: 16,
-                                        offset: const Offset(0, 6),
-                                      ),
-                                    ],
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      20,
+                                      20,
+                                      20,
+                                    ),
+                                    child: form,
                                   ),
-                                  child: form,
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -282,28 +298,23 @@ class _LoginPageState extends State<LoginPage> {
                 child: const GrowviaGardenArt(height: 220),
               ),
               const SizedBox(height: 32),
-              Builder(
-                builder: (context) {
-                  final label = TextStyle(fontSize: 12, color: t.secondary);
-                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-                  if (scale > 1.4) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Ruang kerja rumah kaca', style: label),
-                        const SizedBox(height: 4),
-                        Text('Dirawat bareng.', style: label),
-                      ],
-                    );
-                  }
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Ruang kerja rumah kaca', style: label),
-                      Text('Dirawat bareng.', style: label),
-                    ],
-                  );
-                },
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Ruang kerja rumah kaca',
+                      style: TextStyle(fontSize: 12, color: t.secondary),
+                    ),
+                    Text(
+                      'Dirawat bareng.',
+                      style: TextStyle(fontSize: 12, color: t.secondary),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -355,7 +366,7 @@ class _LoginPageState extends State<LoginPage> {
               description:
                   'Pantau rumah kaca dan rawat kebun dengan lebih tenang.',
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 22),
             TextFormField(
               key: const Key('login-email'),
               controller: _email,
@@ -377,7 +388,7 @@ class _LoginPageState extends State<LoginPage> {
                   ? 'Masukkan email yang valid.'
                   : null,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             TextFormField(
               key: const Key('login-password'),
               controller: _password,
@@ -405,6 +416,7 @@ class _LoginPageState extends State<LoginPage> {
                   ? 'Masukkan kata sandi.'
                   : null,
             ),
+            const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
@@ -419,6 +431,7 @@ class _LoginPageState extends State<LoginPage> {
                 child: const Text('Lupa kata sandi?'),
               ),
             ),
+            const SizedBox(height: 4),
             FilledButton(
               onPressed: configured && !_busy ? _login : null,
               child: Text(_busy ? 'Memeriksa akun…' : 'Masuk'),
@@ -437,32 +450,97 @@ class _LoginPageState extends State<LoginPage> {
             // Kartu status API hanya muncul saat backend belum terhubung;
             // info "Tujuan API sudah diatur" dianggap mengganggu dan dihapus.
             if (!configured) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               const Notice(
                 title: 'Backend belum terhubung',
                 message:
                     'Atur alamat API mobile lokal atau HTTPS, lalu masuk dengan akun Growvia yang sama seperti website.',
               ),
             ],
-            TextButton.icon(
-              onPressed: _busy
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(title: const Text('Koneksi aplikasi')),
-                          body: SafeArea(
-                            top: false,
-                            child: SettingsPage(
-                              preferences: widget.controller.preferences,
-                              updater: widget.controller.updater,
+            const SizedBox(height: 16),
+            Builder(
+              builder: (context) {
+                final t = GrowviaTokens.of(context);
+                final rawUrl = preferences.apiUrl.trim();
+                final parsed = Uri.tryParse(rawUrl);
+                final host = rawUrl.isEmpty
+                    ? 'Server belum diatur'
+                    : (parsed != null && parsed.host.isNotEmpty
+                          ? (parsed.hasPort
+                                ? '${parsed.host}:${parsed.port}'
+                                : parsed.host)
+                          : rawUrl);
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.soft,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: t.line),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          GrowviaIcon(
+                            'connection',
+                            size: 16,
+                            color: configured ? t.green : t.muted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              host,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: t.ink,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          GrowviaBadge(
+                            configured ? 'Siap' : 'Kosong',
+                            tone: configured ? 'green' : 'neutral',
+                            dot: configured,
+                            uppercase: false,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => Scaffold(
+                                      appBar: AppBar(
+                                        title: const Text('Koneksi aplikasi'),
+                                      ),
+                                      body: SafeArea(
+                                        top: false,
+                                        child: SettingsPage(
+                                          preferences:
+                                              widget.controller.preferences,
+                                          updater: widget.controller.updater,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          icon: const GrowviaIcon('settings', size: 17),
+                          label: const Text('Atur koneksi API'),
                         ),
                       ),
-                    ),
-              icon: const GrowviaIcon('settings', size: 20),
-              label: const Text('Atur koneksi API'),
+                    ],
+                  ),
+                );
+              },
             ),
           ],
         ),

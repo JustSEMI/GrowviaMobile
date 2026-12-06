@@ -42,11 +42,11 @@ void main() {
     expect(preferences.apiUrl, ApiEndpoint.productionBaseUrl);
   });
 
-  test('fresh debug preferences default to USB local API', () async {
+  test('fresh debug preferences default to production HTTPS domain', () async {
     final preferences = AppPreferences();
     addTearDown(preferences.dispose);
     await preferences.load();
-    expect(preferences.apiUrl, 'http://127.0.0.1:8000/api/v1');
+    expect(preferences.apiUrl, ApiEndpoint.productionBaseUrl);
     expect(
       (await SharedPreferences.getInstance()).containsKey('growvia.api_url'),
       isFalse,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/preferences.dart';
 import '../core/tokens.dart';
+import '../data/api_endpoint.dart';
 import '../data/app_updater.dart';
 import '../ui/components.dart';
 import '../ui/growvia_components.dart';
@@ -98,43 +99,149 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            GrowviaPanel(
-              padding: 18,
-              title: 'Koneksi REST API',
-              subtitle: 'Perubahan alamat berlaku untuk login berikutnya.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    key: const Key('api-url'),
-                    controller: _url,
-                    decoration: InputDecoration(
-                      labelText: 'Alamat API',
-                      hintText: 'https://domain-kamu/api/v1',
-                      helperText: preferences.endpointPolicy.localHttpAllowed
-                          ? 'USB: http://127.0.0.1:8000/api/v1 · Emulator: http://10.0.2.2:8000/api/v1'
-                          : null,
-                      helperMaxLines: 3,
-                    ),
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    validator: (value) => preferences.endpointPolicy.validate(
-                      value ?? '',
-                      allowEmpty: true,
-                    ),
+            Builder(
+              builder: (context) {
+                final trimmed = _url.text.trim().toLowerCase();
+                final (badgeLabel, badgeTone) = trimmed.isEmpty
+                    ? ('Belum diatur', 'neutral')
+                    : trimmed.startsWith('https://')
+                    ? ('HTTPS', 'green')
+                    : ('Lokal', 'amber');
+                return Panel(
+                  padding: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const GrowviaIconTile(
+                            icon: 'connection',
+                            tone: 'blue',
+                            size: 38,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Koneksi REST API',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.3,
+                                        color: t.ink,
+                                      ),
+                                    ),
+                                    GrowviaBadge(
+                                      badgeLabel,
+                                      tone: badgeTone,
+                                      dot: badgeTone != 'neutral',
+                                      uppercase: false,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Perubahan alamat berlaku untuk login berikutnya.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: t.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        key: const Key('api-url'),
+                        controller: _url,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(fontSize: 13.5, color: t.ink),
+                        decoration: const InputDecoration(
+                          labelText: 'Alamat API',
+                          hintText: ApiEndpoint.productionBaseUrl,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 15,
+                          ),
+                          prefixIcon: SizedBox(
+                            width: 38,
+                            height: 44,
+                            child: Center(
+                              child: GrowviaIcon('connection', size: 17),
+                            ),
+                          ),
+                          prefixIconConstraints: BoxConstraints(
+                            minWidth: 38,
+                            minHeight: 44,
+                          ),
+                        ),
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        validator: (value) => preferences.endpointPolicy
+                            .validate(value ?? '', allowEmpty: true),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 12),
-            GrowviaPanel(
+            Panel(
               padding: 18,
-              title: 'Tema tampilan',
-              subtitle: 'Pilih mode warna yang nyaman di layar perangkat.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GrowviaIconTile(
+                        icon: _theme == ThemeMode.dark
+                            ? 'moon'
+                            : _theme == ThemeMode.light
+                            ? 'sun'
+                            : 'display',
+                        tone: 'green',
+                        size: 38,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Tema tampilan',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                                color: t.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Pilih mode warna yang nyaman di layar perangkat.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: t.secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
                   Semantics(
                     key: const Key('theme-choice'),
                     label: 'Pilihan tema',

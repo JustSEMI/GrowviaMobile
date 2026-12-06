@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_controller.dart';
-import '../core/tokens.dart';
 import '../ui/components.dart';
-import '../ui/growvia_components.dart';
 import '../ui/growvia_icon.dart';
 import '../ui/management_components.dart';
 import 'sessions_page.dart';
@@ -13,10 +11,12 @@ class AccountPage extends StatefulWidget {
   const AccountPage({
     required this.controller,
     this.focusPassword = false,
+    this.embedded = false,
     super.key,
   });
   final AppController controller;
   final bool focusPassword;
+  final bool embedded;
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
@@ -148,191 +148,162 @@ class _AccountPageState extends ProtectedManagementState<AccountPage> {
     }
   }
 
-  Widget _sectionHeader(
-    BuildContext context, {
-    required String eyebrow,
-    required String title,
-    required String subtitle,
-    required String icon,
-    required String tone,
-  }) {
-    final t = GrowviaTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+  List<Widget> _scopedFeedback(String targetForm) {
+    if (!widget.embedded || _form != targetForm) return const [];
+    return [
+      for (final item in feedback)
+        Padding(padding: const EdgeInsets.only(bottom: 14), child: item),
+    ];
+  }
+
+  Widget _buildProfilePanel(BuildContext context) => Panel(
+    child: AutofillGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GrowviaIconTile(icon: icon, tone: tone, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      eyebrow.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: t.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(title, style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: t.secondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          const ManagementSectionHeader(
+            eyebrow: 'Akun',
+            title: 'Profil kamu',
+            subtitle: 'Nama tampilan dan alamat email akun ini.',
+            icon: 'users',
+            tone: 'green',
+            badge: 'Identitas',
           ),
-          const SizedBox(height: 16),
-          Divider(height: 1, color: t.line),
+          ..._scopedFeedback('profile'),
+          ManagementField(
+            id: 'account-name',
+            label: 'Nama',
+            controller: name,
+            enabled: !busy,
+            error: failure?.field('name'),
+            autofill: const [AutofillHints.name],
+          ),
+          ManagementField(
+            id: 'account-email',
+            label: 'Email',
+            controller: email,
+            enabled: !busy,
+            keyboard: TextInputType.emailAddress,
+            error: failure?.field('email'),
+            autofill: const [AutofillHints.email],
+          ),
+          ManagementField(
+            id: 'account-verification',
+            label: 'Kata sandi saat ini',
+            controller: verification,
+            enabled: !busy,
+            secret: true,
+            error: _form == 'profile'
+                ? failure?.field('current_password')
+                : null,
+            hint: 'Wajib hanya jika alamat email diubah.',
+            autofill: const [AutofillHints.password],
+          ),
+          FilledButton(
+            key: const Key('account-save'),
+            onPressed: busy ? null : profile,
+            child: const Text('Simpan profil'),
+          ),
         ],
       ),
-    );
-  }
+    ),
+  );
+
+  Widget _buildPasswordPanel(BuildContext context) => Panel(
+    key: _passwordSectionKey,
+    child: AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ManagementSectionHeader(
+            eyebrow: 'Keamanan akun',
+            title: 'Ganti kata sandi',
+            subtitle: 'Gunakan kata sandi unik yang tidak dipakai di layanan lain.',
+            icon: 'shield',
+            tone: 'blue',
+            badge: 'Kata sandi',
+          ),
+          ..._scopedFeedback('password'),
+          ManagementField(
+            id: 'account-current-password',
+            label: 'Kata sandi saat ini',
+            controller: currentPassword,
+            enabled: !busy,
+            secret: true,
+            error: _form == 'password'
+                ? failure?.field('current_password')
+                : null,
+            autofill: const [AutofillHints.password],
+          ),
+          ManagementField(
+            id: 'account-new-password',
+            label: 'Kata sandi baru',
+            controller: password,
+            enabled: !busy,
+            secret: true,
+            error: failure?.field('password'),
+            hint: 'Minimal 8 karakter.',
+            autofill: const [AutofillHints.newPassword],
+          ),
+          ManagementField(
+            id: 'account-confirmation',
+            label: 'Konfirmasi kata sandi baru',
+            controller: confirmation,
+            enabled: !busy,
+            secret: true,
+            error: failure?.field('password_confirmation'),
+            autofill: const [AutofillHints.newPassword],
+          ),
+          FilledButton(
+            key: const Key('account-change-password'),
+            onPressed: busy ? null : change,
+            child: const Text('Ubah kata sandi'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
-  Widget build(BuildContext context) => protectedPage(
-    'Akun saya',
-    () => [
-      const PageIntro(
-        eyebrow: 'Keamanan akun',
-        title: 'Profil & kata sandi',
-        description:
-            'Perubahan email dan kata sandi memerlukan verifikasi kata sandi saat ini. Sesi lain akan dicabut.',
-      ),
-      ...feedback,
-      Panel(
-        child: AutofillGroup(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _sectionHeader(
-                context,
-                eyebrow: '01 · Identitas',
-                title: 'Profil',
-                subtitle: 'Nama dan email yang terpasang pada akun ini.',
-                icon: 'users',
-                tone: 'green',
-              ),
-              ManagementField(
-                id: 'account-name',
-                label: 'Nama',
-                controller: name,
-                enabled: !busy,
-                error: failure?.field('name'),
-                autofill: const [AutofillHints.name],
-              ),
-              ManagementField(
-                id: 'account-email',
-                label: 'Email',
-                controller: email,
-                enabled: !busy,
-                keyboard: TextInputType.emailAddress,
-                error: failure?.field('email'),
-                autofill: const [AutofillHints.email],
-              ),
-              ManagementField(
-                id: 'account-verification',
-                label: 'Kata sandi saat ini',
-                controller: verification,
-                enabled: !busy,
-                secret: true,
-                error: _form == 'profile'
-                    ? failure?.field('current_password')
-                    : null,
-                hint: 'Wajib hanya jika alamat email diubah.',
-                autofill: const [AutofillHints.password],
-              ),
-              FilledButton(
-                key: const Key('account-save'),
-                onPressed: busy ? null : profile,
-                child: const Text('Simpan profil'),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      if (!authorized) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildProfilePanel(context),
+          const SizedBox(height: 14),
+          _buildPasswordPanel(context),
+        ],
+      );
+    }
+    return protectedPage(
+      'Akun saya',
+      () => [
+        const PageIntro(
+          eyebrow: 'Keamanan akun',
+          title: 'Profil & kata sandi',
+          description:
+              'Perubahan email dan kata sandi memerlukan verifikasi kata sandi saat ini. Sesi lain akan dicabut.',
         ),
-      ),
-      Panel(
-        key: _passwordSectionKey,
-        child: AutofillGroup(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _sectionHeader(
-                context,
-                eyebrow: '02 · Keamanan akun',
-                title: 'Ganti kata sandi',
-                subtitle:
-                    'Gunakan kata sandi unik yang tidak dipakai di layanan lain.',
-                icon: 'shield',
-                tone: 'blue',
-              ),
-              ManagementField(
-                id: 'account-current-password',
-                label: 'Kata sandi saat ini',
-                controller: currentPassword,
-                enabled: !busy,
-                secret: true,
-                error: _form == 'password'
-                    ? failure?.field('current_password')
-                    : null,
-                autofill: const [AutofillHints.password],
-              ),
-              ManagementField(
-                id: 'account-new-password',
-                label: 'Kata sandi baru',
-                controller: password,
-                enabled: !busy,
-                secret: true,
-                error: failure?.field('password'),
-                hint: 'Minimal 8 karakter.',
-                autofill: const [AutofillHints.newPassword],
-              ),
-              ManagementField(
-                id: 'account-confirmation',
-                label: 'Konfirmasi kata sandi baru',
-                controller: confirmation,
-                enabled: !busy,
-                secret: true,
-                error: failure?.field('password_confirmation'),
-                autofill: const [AutofillHints.newPassword],
-              ),
-              FilledButton(
-                key: const Key('account-change-password'),
-                onPressed: busy ? null : change,
-                child: const Text('Ubah kata sandi'),
-              ),
-            ],
-          ),
-        ),
-      ),
-      OutlinedButton.icon(
-        key: const Key('account-sessions'),
-        onPressed: busy
-            ? null
-            : () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SessionsPage(controller: controller),
+        ...feedback,
+        _buildProfilePanel(context),
+        _buildPasswordPanel(context),
+        OutlinedButton.icon(
+          key: const Key('account-sessions'),
+          onPressed: busy
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SessionsPage(controller: controller),
+                  ),
                 ),
-              ),
-        icon: const GrowviaIcon('display'),
-        label: const Text('Perangkat & sesi'),
-      ),
-    ],
-  );
+          icon: const GrowviaIcon('display'),
+          label: const Text('Perangkat & sesi'),
+        ),
+      ],
+    );
+  }
   @override
   void dispose() {
     for (final field in [

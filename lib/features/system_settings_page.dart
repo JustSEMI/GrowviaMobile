@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'notifications_page.dart';
 import '../core/app_controller.dart';
 import '../core/tokens.dart';
+import '../data/api_client.dart';
 import '../ui/components.dart';
 import '../ui/growvia_components.dart';
 import '../ui/growvia_icon.dart';
@@ -29,7 +31,7 @@ const _sectionMeta = <
       String saveLabel,
     })>{
   'general': (
-    eyebrow: '04 · Node & koneksi',
+    eyebrow: 'Node & koneksi',
     title: 'Koneksi & Broker MQTT',
     subtitle:
         'Atur interval pembaruan telemetri. Host dan kredensial broker MQTT tetap diatur dari panel web.',
@@ -39,7 +41,7 @@ const _sectionMeta = <
     saveLabel: 'Simpan koneksi',
   ),
   'climate': (
-    eyebrow: '05 · Device 1',
+    eyebrow: 'Iklim greenhouse',
     title: 'Ambang iklim',
     subtitle: 'Sesuaikan target suhu dan kelembapan udara kebunmu.',
     icon: 'sun',
@@ -48,7 +50,7 @@ const _sectionMeta = <
     saveLabel: 'Simpan ambang iklim',
   ),
   'soil': (
-    eyebrow: '06 · Device 2',
+    eyebrow: 'Tanah & irigasi',
     title: 'Tanah & pompa',
     subtitle: 'Atur batas siram otomatis, pengaman tandon, dan mode pompa.',
     icon: 'drop',
@@ -57,13 +59,13 @@ const _sectionMeta = <
     saveLabel: 'Simpan tanah & pompa',
   ),
   'notifications': (
-    eyebrow: '07 · Pemberitahuan',
+    eyebrow: 'Pemberitahuan',
     title: 'Preferensi notifikasi',
     subtitle:
-        'Pilihan pemicu peringatan tersimpan di server; push perangkat belum aktif.',
-    icon: 'info',
-    tone: 'amber',
-    badge: 'Belum aktif',
+        'Pemicu peringatan pompa, tandon rendah, dan node offline aktif dipantau otomatis di panel web serta aplikasi Android.',
+    icon: 'bell',
+    tone: 'green',
+    badge: 'Aktif',
     saveLabel: 'Simpan notifikasi',
   ),
 };
@@ -74,7 +76,7 @@ const _fieldHints = <String, String>{
       'Mode manual menyimpan konfigurasi; kontrol langsung ada di detail node.',
   'notif_pompa': 'Pemberitahuan saat pompa menyala atau berhenti.',
   'notif_tandon': 'Pemberitahuan saat level tandon melewati batas minimum.',
-  'notif_offline': 'Preferensi peringatan ketika node tidak mengirim data.',
+  'notif_offline': 'Peringatan ketika node tidak mengirim data melampaui jeda.',
 };
 
 const _fields = {
@@ -131,22 +133,60 @@ class _SystemSettingsPageState
   bool loading = false;
   int readGeneration = 0;
   bool _scrolledInitial = false;
+  bool? _androidNotifEnabled;
+  bool _testingNotif = false;
+  String? _androidNotifNote;
 
   @override
   void initializeProtected() {
+    _checkAndroidNotifications();
     if (widget.active) load();
+  }
+
+  Future<void> _checkAndroidNotifications() async {
+    final enabled = await controller.areAndroidNotificationsEnabled();
+    if (mounted) {
+      setState(() => _androidNotifEnabled = enabled);
+    }
+  }
+
+  Future<void> _enableAndroidNotifications() async {
+    final granted = await controller.requestAndroidNotificationPermission();
+    final enabled = granted
+        ? true
+        : await controller.areAndroidNotificationsEnabled();
+    if (!mounted) return;
+    setState(() {
+      _androidNotifEnabled = enabled;
+      _androidNotifNote = enabled
+          ? 'Notifikasi perangkat Android aktif.'
+          : 'Izin notifikasi Android belum aktif. Kamu bisa mengizinkannya melalui setelan aplikasi.';
+    });
+  }
+
+  Future<void> _sendTestNotification() async {
+    if (_testingNotif) return;
+    setState(() => _testingNotif = true);
+    final delivered = await controller.sendTestNotification();
+    final enabled = await controller.areAndroidNotificationsEnabled();
+    if (!mounted) return;
+    setState(() {
+      _testingNotif = false;
+      _androidNotifEnabled = enabled || delivered;
+      _androidNotifNote = delivered
+          ? 'Notifikasi uji dikirim ke perangkat ini.'
+          : 'Notifikasi perangkat tidak dapat dikirim sebelum izin diberikan.';
+    });
   }
 
   @override
   void didUpdateWidget(covariant SystemSettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.active &&
-        widget.active &&
-        authorized &&
-        saved == null &&
-        !loading &&
-        loadFailure == null) {
-      load();
+    if (!oldWidget.active && widget.active) {
+      _checkAndroidNotifications();
+      if (authorized && saved == null && !loading && loadFailure == null) {
+        load();
+      }
     }
   }
 
@@ -287,12 +327,32 @@ class _SystemSettingsPageState
       });
       return;
     }
+    SystemSettingsSaveResult? savedResult;
     if (await write(
-      () => controller.saveSystemSettings(target, values),
-      'Konfigurasi ${_sections[target]} disimpan di server. Ini bukan konfirmasi penerapan ke perangkat; tidak ada perintah perangkat dikirim.',
+      () async {
+        savedResult = await controller.saveSystemSettings(target, values);
+      },
+      'Konfigurasi ${_sections[target]} disimpan di server.',
     )) {
+      if (mounted && savedResult != null) {
+        setState(() {
+          receipt = _buildSaveReceipt(target, savedResult!);
+        });
+      }
       await load();
     }
+  }
+
+  String _buildSaveReceipt(String section, SystemSettingsSaveResult result) {
+    final label = _sections[section] ?? section;
+    const hardwareSections = {'general', 'climate', 'soil'};
+    if (!hardwareSections.contains(section) || result.published == null) {
+      return 'Konfigurasi $label disimpan di server.';
+    }
+    if (result.published == true) {
+      return 'Konfigurasi $label disimpan dan dikirim ke perangkat via MQTT.';
+    }
+    return 'Konfigurasi $label tersimpan di server, tetapi broker MQTT belum terjangkau untuk mengirim ke perangkat.';
   }
 
   Widget input(String key, String label) {
@@ -600,6 +660,102 @@ class _SystemSettingsPageState
     );
   }
 
+  Widget _notificationsDeviceBox(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    final enabled =
+        controller.androidNotificationsEnabled ?? (_androidNotifEnabled == true);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.soft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: t.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Notifikasi perangkat Android',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: t.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GrowviaBadge(
+                enabled ? 'Siap tampil' : 'Perlu izin',
+                tone: enabled ? 'green' : 'amber',
+                uppercase: false,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Setiap kejadian baru juga muncul di ikon lonceng bilah atas dan notifikasi Android saat aplikasi berjalan.',
+            style: TextStyle(fontSize: 12.5, color: t.secondary, height: 1.45),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!enabled)
+                FilledButton(
+                  key: const Key('settings-notif-enable'),
+                  onPressed: _enableAndroidNotifications,
+                  child: const Text('Aktifkan notifikasi Android'),
+                ),
+              OutlinedButton(
+                key: const Key('settings-notif-test'),
+                onPressed: _testingNotif ? null : _sendTestNotification,
+                child: Text(
+                  _testingNotif ? 'Mengirim...' : 'Uji notifikasi',
+                ),
+              ),
+              TextButton(
+                key: const Key('settings-notif-center'),
+                onPressed: () {
+                  Navigator.of(context)
+                      .push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              NotificationsPage(controller: controller),
+                        ),
+                      )
+                      .then((_) {
+                        if (mounted) _checkAndroidNotifications();
+                      });
+                },
+                child: Text(
+                  controller.unreadNotifications > 0
+                      ? 'Lihat pusat notifikasi (${controller.unreadNotifications} baru)'
+                      : 'Lihat pusat notifikasi',
+                ),
+              ),
+            ],
+          ),
+          if (_androidNotifNote != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _androidNotifNote!,
+              style: TextStyle(
+                fontSize: 12,
+                color: enabled ? t.green : t.secondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildSectionPanel(BuildContext context, String sectionId) {
     final meta = _sectionMeta[sectionId]!;
     final t = GrowviaTokens.of(context);
@@ -608,56 +764,17 @@ class _SystemSettingsPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GrowviaIconTile(icon: meta.icon, tone: meta.tone, size: 38),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          meta.eyebrow.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.7,
-                            color: t.muted,
-                          ),
-                        ),
-                        GrowviaBadge(meta.badge, tone: meta.tone),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      meta.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      meta.subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: t.secondary,
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          ManagementSectionHeader(
+            eyebrow: meta.eyebrow,
+            title: meta.title,
+            subtitle: meta.subtitle,
+            icon: meta.icon,
+            tone: meta.tone,
+            badge: meta.badge,
           ),
-          const SizedBox(height: 18),
-          Divider(height: 1, color: t.line),
-          const SizedBox(height: 18),
           if (sectionId == 'general') _mqttWebSummaryBox(context),
           ..._buildSectionFields(sectionId),
+          if (sectionId == 'notifications') _notificationsDeviceBox(context),
           if (sectionId == 'soil')
             Padding(
               padding: const EdgeInsets.only(bottom: 16),

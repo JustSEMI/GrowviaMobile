@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
+import '../core/time_format.dart';
 import '../core/tokens.dart';
 import '../data/reading.dart';
 import '../ui/charts.dart';
@@ -10,8 +11,6 @@ import '../ui/growvia_components.dart';
 import '../ui/growvia_icon.dart';
 import 'account_page.dart';
 import 'activity_page.dart';
-import 'backup_page.dart';
-import 'guide_page.dart';
 import 'node_detail_page.dart';
 import 'system_settings_page.dart';
 import 'users_page.dart';
@@ -37,15 +36,10 @@ class _DashboardPageState extends State<DashboardPage> {
     ]);
   }
 
-  /// Waktu pencatatan terbaru di seluruh pembacaan, format `dd/MM HH:mm UTC`.
-  static String _latestStamp(List<Reading> readings) {
-    final latest = readings
-        .map((r) => r.recordedAt)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(latest.day)}/${two(latest.month)} '
-        '${two(latest.hour)}:${two(latest.minute)} UTC';
-  }
+  /// Waktu pencatatan terbaru di seluruh pembacaan, format `dd/MM HH:mm GMT+7`.
+  static String _latestStamp(List<Reading> readings) => formatCompactStamp(
+    readings.map((r) => r.recordedAt).reduce((a, b) => a.isAfter(b) ? a : b),
+  );
 
   Reading? _latestMetric(
     AppController c,
@@ -106,88 +100,27 @@ class _DashboardPageState extends State<DashboardPage> {
       onRefresh: c.preview ? () async {} : _refresh,
       child: PageBody(
         children: [
-          PageIntro(
-            eyebrow: c.isAdmin ? 'Ruang kerja / Ringkasan' : 'Kebun saya',
-            title: c.isAdmin
-                ? 'Gambaran kebun hari ini.'
-                : 'Kebun dalam genggaman.',
-            description: c.isAdmin
-                ? 'Pantau kondisi iklim, tanah, dan tandon dalam satu layar ringkas.'
-                : 'Gambaran kondisi rumah kaca, media tanam, dan irigasi hari ini.',
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              GrowviaBadge(
-                c.preview
-                    ? 'Tanpa akun'
-                    : c.isAdmin
-                    ? 'Administrator'
-                    : 'Petani',
-                tone: 'green',
-                dot: true,
-              ),
-              if (c.preview)
-                const GrowviaBadge('Menunggu data')
-              else
-                GrowviaBadge(
-                  c.liveConnected ? 'Live · MQTT' : 'Live nonaktif',
-                  tone: c.liveConnected ? 'green' : 'neutral',
-                  dot: true,
-                ),
-              if (!c.preview)
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: c.loadingReadings || c.loadingWorkspace
-                      ? null
-                      : _refresh,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.surface,
-                      border: Border.all(color: t.line),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        GrowviaIcon(
-                          'refresh',
-                          size: 13,
-                          color: t.secondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          c.loadingReadings || c.loadingWorkspace
-                              ? 'Memuat…'
-                              : c.readings.isNotEmpty
-                              ? _latestStamp(c.readings)
-                              : 'Muat ulang',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: t.secondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+          GrowviaLiveHeader(
+            title: c.isAdmin ? 'Ringkasan' : 'Kebun saya',
+            subtitle: c.preview
+                ? 'Mode pratinjau tanpa akun'
+                : 'Halo, ${c.session!.name}',
+            emptyNote: !c.preview && c.readings.isEmpty
+                ? 'Belum ada pembacaan'
+                : null,
+            preview: c.preview,
+            liveConnected: c.liveConnected,
+            loading: c.loadingReadings || c.loadingWorkspace,
+            stampText: c.readings.isNotEmpty ? _latestStamp(c.readings) : null,
+            onRefresh: _refresh,
           ),
           if (c.loadingWorkspace)
             const Padding(
-              padding: EdgeInsets.only(top: 12),
+              padding: EdgeInsets.only(top: 8),
               child: LinearProgressIndicator(),
             ),
           if (c.workspaceError != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Notice(
               title: 'Ringkasan server belum dimuat',
               message: c.workspaceError!,
@@ -195,84 +128,121 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ],
           if (c.dataError != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Notice(
               title: 'Data belum dapat dimuat',
               message: c.dataError!,
               error: true,
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Bagian 1 (Above the fold): Telemetri langsung Device 1 & Device 2.
-          _DeviceGroupPanel(
+          // Bagian 1 (Above the fold): Ringkasan cepat Device 1 & Device 2.
+          _DeviceSummaryCard(
             panelKey: const Key('open-climate'),
-            title: 'Iklim · Device 1',
-            subtitle: '2x SHT (udara) · 1 kipas',
+            title: 'Device 1',
             icon: 'sun',
             tone: 'amber',
-            badges: [
-              _ActuatorBadge(label: 'Kipas', reading: fanReading),
-            ],
+            badge: _ActuatorBadge(label: 'Kipas', reading: fanReading),
             onDetail: () =>
                 _open(context, NodeDetailPage(controller: c, node: 'node1')),
-            child: ResponsiveTiles(
-              minimumWidth: 145,
-              children: [
-                MetricCard(
-                  label: 'Suhu udara',
-                  unit: '°C',
-                  icon: 'thermometer',
-                  tone: 'amber',
-                  reading: _latestMetric(c, 'node1', 'temperature', '°C'),
-                ),
-                MetricCard(
-                  label: 'Kelembapan udara',
-                  unit: '%',
-                  icon: 'drop',
-                  tone: 'blue',
-                  reading: _latestMetric(c, 'node1', 'humidity', '%'),
-                ),
-              ],
-            ),
+            footer: c.session == null
+                ? null
+                : CompactActuatorBar(
+                    controller: c,
+                    node: 'node1',
+                    actuator: 'fan1',
+                    reading: fanReading,
+                    actionKey: const Key('quick-control-fan1'),
+                  ),
+            metrics: [
+              MetricCellData(
+                label: 'Suhu',
+                unit: '°C',
+                icon: 'thermometer',
+                tone: 'amber',
+                reading: _latestMetric(c, 'node1', 'temperature', '°C'),
+              ),
+              MetricCellData(
+                label: 'Udara',
+                unit: '%',
+                icon: 'drop',
+                tone: 'blue',
+                reading: _latestMetric(c, 'node1', 'humidity', '%'),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          _DeviceGroupPanel(
+          const SizedBox(height: 10),
+          _DeviceSummaryCard(
             panelKey: const Key('open-soil'),
-            title: 'Tanah & air · Device 2',
-            subtitle: '3x sensor tanah · tandon',
+            title: 'Device 2',
             icon: 'drop',
             tone: 'blue',
-            badges: [_ActuatorBadge(label: 'Pompa', reading: pumpReading)],
+            badge: _ActuatorBadge(label: 'Pompa', reading: pumpReading),
             onDetail: () =>
                 _open(context, NodeDetailPage(controller: c, node: 'node2')),
-            child: ResponsiveTiles(
-              minimumWidth: 145,
-              children: [
-                MetricCard(
-                  label: 'Kelembapan tanah',
-                  unit: '%',
-                  icon: 'leaf',
-                  reading: _latestMetric(c, 'node2', 'soil_moisture', '%'),
-                ),
-                MetricCard(
-                  label: 'Isi tandon',
-                  unit: '%',
-                  icon: 'tank',
-                  tone: 'blue',
-                  reading: _latestMetric(c, 'node2', 'water_level', '%'),
-                ),
-              ],
-            ),
+            footer: c.session == null
+                ? null
+                : CompactActuatorBar(
+                    controller: c,
+                    node: 'node2',
+                    actuator: 'pump',
+                    reading: pumpReading,
+                    actionKey: const Key('quick-control-pump'),
+                    autoKey: const Key('quick-control-pump-auto'),
+                    supportsAutoMode: true,
+                  ),
+            metrics: [
+              MetricCellData(
+                label: 'Tanah',
+                unit: '%',
+                icon: 'leaf',
+                tone: 'green',
+                reading: _latestMetric(c, 'node2', 'soil_moisture', '%'),
+              ),
+              MetricCellData(
+                label: 'Tandon',
+                unit: '%',
+                icon: 'tank',
+                tone: 'blue',
+                reading: _latestMetric(c, 'node2', 'water_level', '%'),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
           // Bagian 2: Grafik tren multi-metrik interaktif.
-          _TrendTabs(
+          MetricTabBar(
+            tabs: const [
+              MetricTabItem(
+                id: 'temperature',
+                label: 'Suhu',
+                icon: 'thermometer',
+                tone: 'amber',
+              ),
+              MetricTabItem(
+                id: 'humidity',
+                label: 'Udara',
+                icon: 'drop',
+                tone: 'blue',
+              ),
+              MetricTabItem(
+                id: 'soil_moisture',
+                label: 'Tanah',
+                icon: 'leaf',
+                tone: 'green',
+              ),
+              MetricTabItem(
+                id: 'water_level',
+                label: 'Tandon',
+                icon: 'tank',
+                tone: 'blue',
+              ),
+            ],
             selected: _chartMetric,
             onSelect: (metric) => setState(() => _chartMetric = metric),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           if (chartSeries.isEmpty)
             GrowviaEmptyChart(
               key: _chartMetric == 'temperature'
@@ -301,264 +271,329 @@ class _DashboardPageState extends State<DashboardPage> {
               readings: chartSeries,
               accentColor: chartColor,
             ),
-          const SizedBox(height: 16),
 
-          // Bagian 3: Gauge kelembapan akar + Status pompa.
-          Panel(
-            padding: 16,
-            child: Center(
-              child: MoistureGauge(
-                reading: _latestMetric(c, 'node2', 'soil_moisture', '%'),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          GrowviaPanel(
-            padding: 16,
-            title: 'Kontrol pompa',
-            subtitle: 'Irigasi / Node2',
-            headerTrailing: _ActuatorBadge(label: 'Pompa', reading: pumpReading),
-            child: Column(
-              children: [
-                const GrowviaPumpVisual(),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: null,
-                    icon: const GrowviaIcon('power', size: 16),
-                    label: const Text('Nyalakan manual'),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Kontrol perangkat belum tersedia di mobile. Menyimpan konfigurasi tidak menyalakan pompa.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, height: 1.5, color: t.secondary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Bagian 4: Status koneksi & informasi sesi.
-          if (c.preview)
+          if (c.preview) ...[
+            const SizedBox(height: 12),
             const Notice(
               title: 'Mode pratinjau',
               message:
-                  'Bukan sesi masuk. Jelajahi tampilan kebun dan panduan tanpa akun. Data sensor dan pengelolaan server tidak tersedia dalam pratinjau.',
-            )
-          else ...[
-            if (!hasTelemetry && !c.liveConnected) ...[
-              GrowviaConnectionNotice(
-                onTap: c.isAdmin
-                    ? () => _open(context, SystemSettingsPage(controller: c))
-                    : null,
-              ),
-              const SizedBox(height: 12),
-            ],
-            Notice(
-              title: 'Halo, ${c.session!.name}',
-              message:
-                  'Akun diverifikasi melalui REST API. Data sensor masuk lewat MQTT langsung saat perangkat mengirim, dan riwayatnya tersimpan di server.',
+                  'Jelajahi tampilan kebun tanpa akun. Data sensor dan pengelolaan server tidak tersedia dalam pratinjau.',
+            ),
+          ] else if (!hasTelemetry && !c.liveConnected) ...[
+            const SizedBox(height: 12),
+            GrowviaConnectionNotice(
+              onTap: c.isAdmin
+                  ? () => _open(context, SystemSettingsPage(controller: c))
+                  : null,
             ),
           ],
-          const SizedBox(height: 16),
-          GrowviaNodeStatus(
-            node1Active: c.readings.any((r) => r.node == 'node1'),
-            node2Active: c.readings.any((r) => r.node == 'node2'),
-            liveConnected: c.liveConnected,
+
+          if (c.session != null) ...[
+            const SizedBox(height: 14),
+            _AccountManagementCard(
+              isAdmin: c.isAdmin,
+              counts: c.workspace?.counts,
+              actions: [
+                if (c.isAdmin) ...[
+                  _AccountActionItem(
+                    actionKey: const Key('open-users'),
+                    label: 'Pengguna',
+                    subtitle: 'Atur akun petani dan admin',
+                    icon: 'users',
+                    tone: 'green',
+                    onTap: () => _open(context, UsersPage(controller: c)),
+                  ),
+                  _AccountActionItem(
+                    actionKey: const Key('open-activities'),
+                    label: 'Aktivitas',
+                    subtitle: 'Jejak aksi akun dan pengaturan',
+                    icon: 'clock',
+                    tone: 'blue',
+                    onTap: () => _open(context, ActivityPage(controller: c)),
+                  ),
+                ],
+                _AccountActionItem(
+                  actionKey: const Key('open-account'),
+                  label: 'Akun',
+                  subtitle: 'Profil saya dan kata sandi',
+                  icon: 'shield',
+                  tone: 'neutral',
+                  onTap: () => _open(context, AccountPage(controller: c)),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DeviceSummaryCard extends StatelessWidget {
+  const _DeviceSummaryCard({
+    required this.panelKey,
+    required this.title,
+    required this.icon,
+    required this.tone,
+    required this.badge,
+    required this.onDetail,
+    required this.metrics,
+    this.footer,
+  });
+
+  final Key panelKey;
+  final String title;
+  final String icon;
+  final String tone;
+  final Widget badge;
+  final VoidCallback onDetail;
+  final List<MetricCellData> metrics;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final detailLink = InkWell(
+      key: panelKey,
+      borderRadius: BorderRadius.circular(10),
+      onTap: onDetail,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Detail',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: t.green,
+                ),
+              ),
+              const SizedBox(width: 3),
+              GrowviaIcon('arrow', size: 13, color: t.green),
+            ],
           ),
-          const SizedBox(height: 16),
-          // Padanan `.guide-callout` di `petani/dashboard.blade.php`.
-          Panel(
-            padding: 16,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const GrowviaIconTile(icon: 'book', size: 38),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Masih bingung baca angka sensor?',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: t.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Mulai dari panduan singkat soal suhu, tanah, dan cara menyiram.',
-                        style: TextStyle(fontSize: 12.5, color: t.secondary),
-                      ),
-                      const SizedBox(height: 6),
-                      GrowviaTextLink(
-                        label: 'Pelajari panduan',
-                        onTap: () => _open(
-                          context,
-                          Scaffold(
-                            appBar: AppBar(title: const Text('Edukasi')),
-                            body: const SafeArea(
-                              top: false,
-                              child: GuidePage(),
-                            ),
+        ),
+      ),
+    );
+    return FlatCardContainer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final inlineBadge = scale <= 1.3 && constraints.maxWidth >= 290;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        GrowviaIconTile(icon: icon, tone: tone, size: 30),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 7,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              if (inlineBadge) badge,
+                            ],
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 4),
+                        detailLink,
+                      ],
+                    ),
+                    if (!inlineBadge) ...[
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 6, runSpacing: 6, children: [badge]),
                     ],
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
-          if (c.session != null) ...[
-            const SizedBox(height: 22),
-            GrowviaSectionHeading(
-              eyebrow: c.isAdmin ? 'Pengelolaan' : 'Akun & keamanan',
-              title: c.isAdmin
-                  ? 'Kelola kebun dan pengguna'
-                  : 'Profil dan sesi perangkat',
-            ),
-            if (c.isAdmin) ...[
-              if (c.workspace?.counts case final counts?) ...[
-                Panel(
-                  padding: 16,
-                  child: ResponsiveTiles(
-                    minimumWidth: 140,
-                    children: [
-                      _Count(
-                        label: 'Seluruh pengguna',
-                        value: counts['users_total']?.toString() ?? '—',
-                      ),
-                      _Count(
-                        label: 'Akun aktif',
-                        value: counts['users_active']?.toString() ?? '—',
-                      ),
-                      _Count(
-                        label: 'Akun nonaktif',
-                        value: counts['users_inactive']?.toString() ?? '—',
-                      ),
-                      _Count(
-                        label: 'Administrator',
-                        value: counts['admins']?.toString() ?? '—',
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              GrowviaLinkTile(
-                key: const Key('open-users'),
-                title: 'Kelola pengguna',
-                subtitle: 'Cari, tambah, edit, dan atur status akun',
-                icon: 'users',
-                onTap: () => _open(context, UsersPage(controller: c)),
-              ),
-              const SizedBox(height: 10),
-              GrowviaLinkTile(
-                key: const Key('open-activities'),
-                title: 'Log aktivitas',
-                subtitle: 'Riwayat akun, sesi, dan pengaturan',
-                icon: 'clock',
-                onTap: () => _open(context, ActivityPage(controller: c)),
-              ),
-              const SizedBox(height: 10),
-              GrowviaLinkTile(
-                key: const Key('open-system'),
-                title: 'Pengaturan sistem',
-                subtitle: 'Target lingkungan dan preferensi tersimpan',
-                icon: 'settings',
-                onTap: () => _open(context, SystemSettingsPage(controller: c)),
-              ),
-              const SizedBox(height: 10),
-              GrowviaLinkTile(
-                key: const Key('open-backup'),
-                title: 'Backup database',
-                subtitle: 'Jadwal cadangan, unduh berkas, dan status',
-                icon: 'archive',
-                onTap: () => _open(context, BackupPage(controller: c)),
-              ),
-              const SizedBox(height: 10),
-            ],
-            GrowviaLinkTile(
-              key: const Key('open-account'),
-              title: 'Profil & keamanan',
-              subtitle: 'Profil, kata sandi, dan sesi perangkat',
-              icon: 'shield',
-              onTap: () => _open(context, AccountPage(controller: c)),
-            ),
+          Container(height: 1, color: t.line),
+          FlatMetricPairGrid(metrics: metrics),
+          if (footer != null) ...[
+            Container(height: 1, color: t.line),
+            footer!,
           ],
-          if (c.isAdmin) ...[
-            const SizedBox(height: 22),
-            GrowviaSectionHeading(
-              eyebrow: 'Catatan aplikasi',
-              title: 'Aktivitas terbaru',
-              trailing: GrowviaTextLink(
-                label: 'Lihat semua',
-                onTap: () => _open(context, ActivityPage(controller: c)),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountActionItem {
+  const _AccountActionItem({
+    required this.actionKey,
+    required this.label,
+    required this.subtitle,
+    required this.icon,
+    required this.tone,
+    required this.onTap,
+  });
+
+  final Key actionKey;
+  final String label;
+  final String subtitle;
+  final String icon;
+  final String tone;
+  final VoidCallback onTap;
+}
+
+class _AccountManagementCard extends StatelessWidget {
+  const _AccountManagementCard({
+    required this.isAdmin,
+    required this.counts,
+    required this.actions,
+  });
+
+  final bool isAdmin;
+  final Map<String, int>? counts;
+  final List<_AccountActionItem> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final statItems = counts == null
+        ? const <(String, String)>[]
+        : <(String, String)>[
+            ('Total', '${counts!['users_total'] ?? '—'}'),
+            ('Aktif', '${counts!['users_active'] ?? '—'}'),
+            ('Nonaktif', '${counts!['users_inactive'] ?? '—'}'),
+            ('Admin', '${counts!['admins'] ?? '—'}'),
+          ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border.all(color: t.line),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: t.scrim.withValues(alpha: 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: t.surface,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              child: Text(
+                isAdmin ? 'Kelola & akun' : 'Akun',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-            if (c.workspace == null)
-              const Text('Ringkasan aktivitas belum dimuat dari server.')
-            else if (c.workspace!.recentActivities.isEmpty)
-              const Panel(
-                padding: 16,
-                child: Text(
-                  'Belum ada aktivitas aplikasi yang tercatat. Ini bukan riwayat perangkat.',
-                ),
-              )
-            else
-              Panel(
-                padding: 16,
-                child: Column(
-                  children: [
-                    for (final activity in c.workspace!.recentActivities)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+            if (isAdmin && statItems.isNotEmpty) ...[
+              Container(height: 1, color: t.line),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  Widget statsRow(List<(String, String)> items) =>
+                      IntrinsicHeight(
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const GrowviaIconTile(icon: 'clock', size: 32),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    activity.label,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    activity.actorName,
-                                    style: TextStyle(color: t.secondary),
-                                  ),
-                                  Text(
-                                    '${activity.createdAt.toUtc().toIso8601String()} UTC',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: t.muted,
-                                    ),
-                                  ),
-                                ],
+                            for (var i = 0; i < items.length; i++) ...[
+                              if (i > 0) Container(width: 1, color: t.line),
+                              Expanded(
+                                child: _FlatStatCell(
+                                  label: items[i].$1,
+                                  value: items[i].$2,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
-                      ),
-                  ],
-                ),
+                      );
+
+                  if (constraints.maxWidth >= 280 && scale < 1.45) {
+                    return statsRow(statItems);
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      statsRow(statItems.sublist(0, 2)),
+                      Container(height: 1, color: t.line),
+                      statsRow(statItems.sublist(2, 4)),
+                    ],
+                  );
+                },
               ),
+            ],
+            Container(height: 1, color: t.line),
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0)
+                Container(
+                  height: 1,
+                  margin: const EdgeInsets.only(left: 57),
+                  color: t.line,
+                ),
+              _AccountActionRow(
+                item: actions[i],
+                maxLines: scale > 1.35 ? 2 : 1,
+              ),
+            ],
           ],
-          const SizedBox(height: 20),
+        ),
+      ),
+    );
+  }
+}
+
+class _FlatStatCell extends StatelessWidget {
+  const _FlatStatCell({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Text(
-            'Konfigurasi tersimpan bukan konfirmasi kondisi perangkat. Kontrol pompa tetap belum aktif.',
-            style: TextStyle(fontSize: 12, color: t.muted),
+            value,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              color: t.ink,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: t.muted,
+            ),
           ),
         ],
       ),
@@ -566,89 +601,59 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-class _DeviceGroupPanel extends StatelessWidget {
-  const _DeviceGroupPanel({
-    required this.panelKey,
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.tone,
-    required this.badges,
-    required this.onDetail,
-    required this.child,
-  });
+class _AccountActionRow extends StatelessWidget {
+  const _AccountActionRow({required this.item, required this.maxLines});
 
-  final Key panelKey;
-  final String title;
-  final String subtitle;
-  final String icon;
-  final String tone;
-  final List<Widget> badges;
-  final VoidCallback onDetail;
-  final Widget child;
+  final _AccountActionItem item;
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
     final t = GrowviaTokens.of(context);
-    return GrowviaPanel(
-      padding: 14,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              GrowviaIconTile(icon: icon, tone: tone, size: 36),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: t.secondary),
-                    ),
-                  ],
-                ),
-              ),
-              InkWell(
-                key: panelKey,
-                borderRadius: BorderRadius.circular(10),
-                onTap: onDetail,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 10,
-                  ),
-                  child: Row(
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: item.actionKey,
+        onTap: item.onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                GrowviaIconTile(icon: item.icon, tone: item.tone, size: 32),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Detail',
+                        item.label,
+                        maxLines: maxLines,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: t.green,
+                          color: t.ink,
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      GrowviaIcon('arrow', size: 13, color: t.green),
+                      const SizedBox(height: 1),
+                      Text(
+                        item.subtitle,
+                        maxLines: maxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: t.secondary),
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, size: 18, color: t.muted),
+              ],
+            ),
           ),
-          if (badges.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(spacing: 6, runSpacing: 6, children: badges),
-          ],
-          const SizedBox(height: 12),
-          child,
-        ],
+        ),
       ),
     );
   }
@@ -673,97 +678,7 @@ class _ActuatorBadge extends StatelessWidget {
   }
 }
 
-class _TrendTabs extends StatelessWidget {
-  const _TrendTabs({required this.selected, required this.onSelect});
-  final String selected;
-  final ValueChanged<String> onSelect;
-
-  static const _tabs = <(String, String)>[
-    ('temperature', 'Suhu'),
-    ('humidity', 'Udara'),
-    ('soil_moisture', 'Tanah'),
-    ('water_level', 'Tandon'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final t = GrowviaTokens.of(context);
-    final scale = MediaQuery.textScalerOf(context).scale(12.5) / 12.5;
-    Widget tabButton(String id, String label) {
-      final active = selected == id;
-      return InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => onSelect(id),
-        child: Container(
-          alignment: Alignment.center,
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: active ? t.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: active ? Border.all(color: t.controlLine) : null,
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              color: active ? t.green : t.secondary,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: t.soft,
-        border: Border.all(color: t.line),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < 310 || scale > 1.35) {
-            return Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final (id, label) in _tabs)
-                  IntrinsicWidth(child: tabButton(id, label)),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              for (final (id, label) in _tabs)
-                Expanded(child: tabButton(id, label)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Count extends StatelessWidget {
-  const _Count({required this.label, required this.value});
-  final String label;
-  final String value;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(value, style: Theme.of(context).textTheme.headlineMedium),
-      Text(
-        label,
-        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-      ),
-    ],
-  );
-}
+// Compact stats and actions use _AccountManagementCard above.
 
 /// Metrik status (pompa) bernilai 0/1 dengan unit `state`; kartu butuh
 /// unit kosong supaya dianggap valid dan teks status yang terbaca.

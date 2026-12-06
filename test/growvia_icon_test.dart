@@ -107,6 +107,9 @@ void main() {
         'thermometer',
         'tank',
         'chevron-down',
+        'bell',
+        'upload',
+        'download',
       ];
       final missing = usedInWeb.where((n) => !GrowviaIcon.has(n)).toList();
       expect(missing, isEmpty, reason: 'ikon web belum tersedia: $missing');
@@ -154,6 +157,28 @@ void main() {
       );
       expect(find.bySemanticsLabel('Keamanan'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('ikon dalam slot AlertDialog tetap berukuran sesuai parameter', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AlertDialog(
+              icon: GrowviaIcon('logout', size: 26),
+              title: Text('Keluar?'),
+            ),
+          ),
+        ),
+      );
+      final paintSize = tester.getSize(
+        find.descendant(
+          of: find.byType(GrowviaIcon),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      expect(paintSize, const Size(26, 26));
     });
 
     test('nama tidak dikenal melempar ArgumentError yang informatif', () {

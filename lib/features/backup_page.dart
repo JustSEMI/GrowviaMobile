@@ -1,9 +1,10 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/app_controller.dart';
+import '../core/time_format.dart';
+import '../core/tokens.dart';
 import '../data/workspace_models.dart';
 import '../ui/components.dart';
 import '../ui/growvia_components.dart';
@@ -42,8 +43,15 @@ String _downloadName(BackupFile file, String format) =>
     file.name.replaceFirst('.sql', '.$format');
 
 class BackupPage extends StatefulWidget {
-  const BackupPage({required this.controller, super.key});
+  const BackupPage({
+    required this.controller,
+    this.embedded = false,
+    this.active = true,
+    super.key,
+  });
   final AppController controller;
+  final bool embedded;
+  final bool active;
   @override
   State<BackupPage> createState() => _BackupPageState();
 }
@@ -66,7 +74,20 @@ class _BackupPageState extends ProtectedManagementState<BackupPage> {
 
   @override
   void initializeProtected() {
-    load();
+    if (widget.active) load();
+  }
+
+  @override
+  void didUpdateWidget(covariant BackupPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active &&
+        widget.active &&
+        authorized &&
+        data == null &&
+        !loading &&
+        loadFailure == null) {
+      load();
+    }
   }
 
   @override
@@ -173,6 +194,67 @@ class _BackupPageState extends ProtectedManagementState<BackupPage> {
     }
   }
 
+  Future<void> importFromFile() async {
+    if (busy || !authorized) return;
+    final picked = await () async {
+      try {
+        return await controller.pickBackupFile();
+      } on PlatformException catch (error) {
+        if (mounted) {
+          setState(() {
+            failure = ManagementFailure(
+              error.message ?? 'Gagal membaca berkas yang dipilih.',
+            );
+            receipt = null;
+          });
+        }
+        return null;
+      }
+    }();
+    if (!mounted || !authorized || picked == null) return;
+
+    final confirmed = await confirmManagement(
+      context,
+      title: 'Impor database sekarang?',
+      message:
+          'Unggah dan jalankan ${picked.name} (${_formatSize(picked.bytes.length)})? Tabel database aktif akan ditimpa oleh isi berkas cadangan ini.',
+      confirm: 'Impor & pulihkan',
+    );
+    if (!mounted || !authorized || !confirmed) return;
+
+    String successMsg = 'Database berhasil diimpor dan dipulihkan.';
+    final ok = await write(() async {
+      final res = await controller.importBackup(
+        fileName: picked.name,
+        bytes: picked.bytes,
+      );
+      successMsg = res.message;
+    }, successMsg);
+    if (ok && mounted) {
+      setState(() => receipt = successMsg);
+      await load();
+    }
+  }
+
+  Future<void> restoreStored(BackupFile file) async {
+    final approved = await confirmManagement(
+      context,
+      title: 'Pulihkan database?',
+      message:
+          'Gunakan ${file.name} untuk menimpa isi database saat ini. Pastikan data terbaru sudah dicadangkan jika diperlukan.',
+      confirm: 'Pulihkan',
+    );
+    if (!approved || !mounted || !authorized) return;
+    String successMsg = 'Database dipulihkan dari ${file.name}.';
+    final ok = await write(() async {
+      successMsg = await controller.restoreBackup(file.name);
+    }, successMsg);
+    if (ok && mounted) {
+      setState(() => receipt = successMsg);
+      await load();
+    }
+  }
+
   Future<void> remove(BuildContext context, BackupFile file) async {
     final approved = await confirmManagement(
       context,
@@ -242,194 +324,420 @@ class _BackupPageState extends ProtectedManagementState<BackupPage> {
   Widget _statusBadge() {
     final status = data?.state.lastStatus;
     return switch (status) {
-      'ok' => const GrowviaBadge('Sehat', tone: 'green'),
-      'failed' => const GrowviaBadge('Gagal', tone: 'red'),
-      'running' => const GrowviaBadge('Berjalan', tone: 'amber'),
+      'ok' => const GrowviaBadge('Sehat', tone: 'green', dot: true),
+      'failed' => const GrowviaBadge('Gagal', tone: 'red', dot: true),
+      'running' => const GrowviaBadge('Berjalan', tone: 'amber', dot: true),
       _ => const GrowviaBadge('Belum ada'),
     };
   }
 
-  @override
-  Widget build(BuildContext context) => protectedPage(
-    'Backup database',
-    () => [
-      const PageIntro(
-        eyebrow: 'Administrasi',
-        title: 'Cadangan database',
-        description:
-            'Jadwal dump database, status terakhir, dan berkas cadangan yang bisa diunduh dalam beberapa format.',
-      ),
-      ...feedback,
-      if (loading)
-        const LinearProgressIndicator(semanticsLabel: 'Memuat backup'),
-      if (loadFailure != null) ManagementError(failure: loadFailure!, retry: load),
-      if (data != null) ...[
-        GrowviaSectionHeading(eyebrow: 'Penjadwalan', title: 'Jadwal backup'),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  (String, String) _headerStatus() {
+    return switch (data?.state.lastStatus) {
+      'ok' => ('Sehat', 'green'),
+      'failed' => ('Gagal', 'red'),
+      'running' => ('Berjalan', 'amber'),
+      _ => ('SQL', 'neutral'),
+    };
+  }
+
+  Widget _buildScheduleFields(BuildContext context, {bool showHeading = true}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showHeading) managementHeading(context, 'Jadwal backup'),
+          ManagementSelector(
+            id: 'backup-mode',
+            label: 'Mode jadwal',
+            value: mode,
+            options: _scheduleLabels,
+            enabled: !busy && !loading,
+            onChanged: (v) => setState(() {
+              mode = v;
+              failure = null;
+              receipt = null;
+            }),
+          ),
+          if (mode == 'daily')
+            ManagementField(
+              id: 'backup-time',
+              label: 'Jam backup (UTC)',
+              controller: time,
+              enabled: !busy && !loading,
+              error: failure?.field('backup_time'),
+              hint: 'Format 24 jam, contoh 02:30.',
+            ),
+          if (mode == 'every')
+            ManagementField(
+              id: 'backup-interval',
+              label: 'Interval (detik)',
+              controller: interval,
+              enabled: !busy && !loading,
+              error: failure?.field('backup_interval'),
+              keyboard: const TextInputType.numberWithOptions(),
+              hint: 'Minimum 60 detik.',
+            ),
+          ManagementField(
+            id: 'backup-keep-days',
+            label: 'Simpan berapa hari',
+            controller: keepDays,
+            enabled: !busy && !loading,
+            error: failure?.field('backup_keep_days'),
+            keyboard: const TextInputType.numberWithOptions(),
+            hint: 'Berkas lebih tua dari umur ini dihapus otomatis (1-90).',
+          ),
+          FilledButton(
+            key: const Key('backup-schedule-save'),
+            onPressed: busy || loading ? null : saveSchedule,
+            child: const Text('Simpan jadwal'),
+          ),
+        ],
+      );
+
+  Widget _buildStatusContent(BuildContext context, {bool showHeading = true}) {
+    final t = GrowviaTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showHeading) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              managementHeading(context, 'Atur jadwal otomatis'),
-              ManagementSelector(
-                id: 'backup-mode',
-                label: 'Mode jadwal',
-                value: mode,
-                options: _scheduleLabels,
-                enabled: !busy && !loading,
-                onChanged: (v) => setState(() {
-                  mode = v;
-                  failure = null;
-                  receipt = null;
-                }),
-              ),
-              if (mode == 'daily')
-                ManagementField(
-                  id: 'backup-time',
-                  label: 'Jam backup (UTC)',
-                  controller: time,
-                  enabled: !busy && !loading,
-                  error: failure?.field('backup_time'),
-                  hint: 'Format 24 jam, contoh 02:30.',
+              const GrowviaIconTile(icon: 'archive', tone: 'blue', size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Status & aksi cepat',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: t.ink,
+                          ),
+                        ),
+                        _statusBadge(),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatScheduleLabel(data!.schedule),
+                      style: TextStyle(fontSize: 12.5, color: t.secondary),
+                    ),
+                  ],
                 ),
-              if (mode == 'every')
-                ManagementField(
-                  id: 'backup-interval',
-                  label: 'Interval (detik)',
-                  controller: interval,
-                  enabled: !busy && !loading,
-                  error: failure?.field('backup_interval'),
-                  keyboard: const TextInputType.numberWithOptions(),
-                  hint: 'Minimum 60 detik.',
-                ),
-              ManagementField(
-                id: 'backup-keep-days',
-                label: 'Simpan berapa hari',
-                controller: keepDays,
-                enabled: !busy && !loading,
-                error: failure?.field('backup_keep_days'),
-                keyboard: const TextInputType.numberWithOptions(),
-                hint: 'Berkas lebih tua dari umur ini dihapus otomatis (1-90).',
-              ),
-              FilledButton(
-                key: const Key('backup-schedule-save'),
-                onPressed: busy || loading ? null : saveSchedule,
-                child: const Text('Simpan jadwal'),
               ),
             ],
           ),
+          const SizedBox(height: 14),
+        ] else ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(_formatScheduleLabel(data!.schedule), softWrap: true),
+              _statusBadge(),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: t.soft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: t.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Terakhir dijalankan: ${formatApiTimestamp(data!.state.lastRun) ?? 'belum pernah'}',
+                style: TextStyle(fontSize: 12.5, color: t.ink),
+              ),
+              if (data!.state.lastFile != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Berkas terakhir: ${data!.state.lastFile}',
+                  style: TextStyle(fontSize: 12.5, color: t.secondary),
+                ),
+              ],
+              if (data!.state.lastError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  data!.state.lastError!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            FilledButton.icon(
+              key: const Key('backup-run'),
+              onPressed: busy || loading ? null : runNow,
+              icon: const GrowviaIcon('refresh', size: 17),
+              label: const Text('Buat backup sekarang'),
+            ),
+            OutlinedButton.icon(
+              key: const Key('backup-import-btn'),
+              onPressed: busy || loading ? null : importFromFile,
+              icon: const GrowviaIcon('upload', size: 17),
+              label: const Text('Impor database'),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
-        GrowviaSectionHeading(eyebrow: 'Status', title: 'Backup terakhir'),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        Text(
+          'Impor mendukung berkas .sql, .sql.gz, atau .tgz (maks. 50 MB) dan langsung memulihkan tabel di server.',
+          style: TextStyle(fontSize: 12, color: t.muted, height: 1.4),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBackupFileTile(
+    BuildContext context,
+    BackupFile file, {
+    bool nested = false,
+  }) {
+    final t = GrowviaTokens.of(context);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const GrowviaIconTile(icon: 'archive', tone: 'blue', size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      _formatScheduleLabel(data!.schedule),
-                      softWrap: true,
+                  Text(
+                    file.name,
+                    key: Key('backup-file-${file.name}'),
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.ink,
                     ),
                   ),
-                  _statusBadge(),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('Terakhir dijalankan: ${data!.state.lastRun ?? 'belum pernah'}'),
-              if (data!.state.lastFile != null)
-                Text('Berkas terakhir: ${data!.state.lastFile}'),
-              if (data!.state.lastError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    data!.state.lastError!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('backup-run'),
-                onPressed: busy || loading ? null : runNow,
-                icon: const GrowviaIcon('refresh'),
-                label: const Text('Buat backup sekarang'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        GrowviaSectionHeading(
-          eyebrow: 'Berkas',
-          title: 'Cadangan tersimpan (${data!.files.length})',
-        ),
-        ManagementSelector(
-          id: 'backup-format',
-          label: 'Format unduhan',
-          value: downloadFormat,
-          options: {
-            for (final format in data!.formats) format: '.$format',
-          },
-          enabled: !busy && !loading,
-          onChanged: (v) => setState(() {
-            downloadFormat = v;
-          }),
-        ),
-        if (data!.files.isEmpty)
-          const Notice(
-            title: 'Belum ada berkas',
-            message:
-                'Jalankan backup manual atau nyalakan jadwalnya, berkas cadangan muncul di sini.',
-          )
-        else
-          ...data!.files.map(
-            (file) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        file.name,
-                        key: Key('backup-file-${file.name}'),
-                        style: Theme.of(context).textTheme.titleMedium,
+                      GrowviaBadge(
+                        _formatSize(file.size),
+                        tone: 'neutral',
+                        uppercase: false,
                       ),
-                      const SizedBox(height: 4),
-                      Text('${_formatSize(file.size)} · ${file.createdAt} UTC'),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          OutlinedButton(
-                            key: Key('backup-download-${file.name}'),
-                            onPressed: busy || loading
-                                ? null
-                                : () => download(context, file),
-                            child: Text('Unduh .$downloadFormat'),
-                          ),
-                          OutlinedButton(
-                            key: Key('backup-delete-${file.name}'),
-                            onPressed: busy || loading
-                                ? null
-                                : () => remove(context, file),
-                            child: const Text('Hapus'),
-                          ),
-                        ],
+                      Text(
+                        formatApiTimestamp(file.createdAt) ?? file.createdAt,
+                        style: TextStyle(fontSize: 12, color: t.secondary),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-              ],
+                ],
+              ),
             ),
-          ),
-        const Text(
-          'Format .sql adalah berkas master; .sql.gz dan .tgz dikonversi saat diunduh. Berkas juga tersimpan otomatis di server lewat penjadwal.',
+          ],
+        ),
+        const SizedBox(height: 12),
+        Divider(height: 1, color: t.line),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              key: Key('backup-download-${file.name}'),
+              onPressed: busy || loading ? null : () => download(context, file),
+              icon: const GrowviaIcon('download', size: 15),
+              label: Text('Unduh .$downloadFormat'),
+            ),
+            OutlinedButton.icon(
+              key: Key('backup-restore-${file.name}'),
+              onPressed: busy || loading ? null : () => restoreStored(file),
+              icon: const GrowviaIcon('upload', size: 15),
+              label: const Text('Pulihkan'),
+            ),
+            TextButton.icon(
+              key: Key('backup-delete-${file.name}'),
+              onPressed: busy || loading ? null : () => remove(context, file),
+              icon: GrowviaIcon('trash', size: 15, color: t.red),
+              label: Text('Hapus', style: TextStyle(color: t.red)),
+            ),
+          ],
         ),
       ],
-    ],
-  );
+    );
+    if (nested) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: t.soft,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: t.line),
+        ),
+        child: body,
+      );
+    }
+    return Panel(padding: 16, child: body);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      if (!authorized) return const SizedBox.shrink();
+      final t = GrowviaTokens.of(context);
+      final (badgeLabel, badgeTone) = _headerStatus();
+      return Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ManagementSectionHeader(
+              eyebrow: 'Cadangan data',
+              title: 'Backup & impor database',
+              subtitle:
+                  'Buat cadangan SQL, atur jadwal otomatis, atau impor dan pulihkan database dari berkas.',
+              icon: 'archive',
+              tone: 'neutral',
+              badge: badgeLabel,
+              badgeTone: badgeTone,
+            ),
+            for (final item in feedback)
+              Padding(padding: const EdgeInsets.only(bottom: 14), child: item),
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 14),
+                child: LinearProgressIndicator(semanticsLabel: 'Memuat backup'),
+              ),
+            if (loadFailure != null)
+              ManagementError(failure: loadFailure!, retry: load),
+            if (data != null) ...[
+              Text(
+                'Status & impor database',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 10),
+              _buildStatusContent(context, showHeading: false),
+              Divider(height: 32, color: t.line),
+              Text(
+                'Jadwal backup',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              _buildScheduleFields(context, showHeading: false),
+              Divider(height: 32, color: t.line),
+              Text(
+                'Cadangan tersimpan (${data!.files.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              ManagementSelector(
+                id: 'backup-format',
+                label: 'Format unduhan',
+                value: downloadFormat,
+                options: {
+                  for (final format in data!.formats) format: '.$format',
+                },
+                enabled: !busy && !loading,
+                onChanged: (v) => setState(() {
+                  downloadFormat = v;
+                }),
+              ),
+              if (data!.files.isEmpty)
+                const Notice(
+                  title: 'Belum ada berkas',
+                  message:
+                      'Jalankan backup manual, nyalakan jadwalnya, atau impor berkas SQL.',
+                )
+              else
+                for (final file in data!.files) ...[
+                  _buildBackupFileTile(context, file, nested: true),
+                  const SizedBox(height: 12),
+                ],
+              const SizedBox(height: 4),
+              const Text(
+                'Format .sql adalah berkas master; .sql.gz dan .tgz dikonversi saat diunduh atau diekstrak saat impor.',
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return protectedPage(
+      'Backup database',
+      () => [
+        const PageIntro(
+          eyebrow: 'Kelola / Backup',
+          title: 'Backup & impor database',
+          description:
+              'Cadangkan dump SQL otomatis, impor berkas cadangan dari perangkat ini, atau pulihkan database dari arsip tersimpan.',
+        ),
+        ...feedback,
+        if (loading)
+          const LinearProgressIndicator(semanticsLabel: 'Memuat backup'),
+        if (loadFailure != null)
+          ManagementError(failure: loadFailure!, retry: load),
+        if (data != null) ...[
+          Panel(padding: 16, child: _buildScheduleFields(context)),
+          Panel(padding: 16, child: _buildStatusContent(context)),
+          GrowviaSectionHeading(
+            eyebrow: 'Arsip',
+            title: 'Cadangan tersimpan (${data!.files.length})',
+          ),
+          ManagementSelector(
+            id: 'backup-format',
+            label: 'Format unduhan',
+            value: downloadFormat,
+            options: {
+              for (final format in data!.formats) format: '.$format',
+            },
+            enabled: !busy && !loading,
+            onChanged: (v) => setState(() {
+              downloadFormat = v;
+            }),
+          ),
+          if (data!.files.isEmpty)
+            const Notice(
+              title: 'Belum ada berkas',
+              message:
+                  'Jalankan backup manual, nyalakan jadwalnya, atau impor berkas SQL untuk memulai.',
+            )
+          else
+            ...data!.files.map(
+              (file) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildBackupFileTile(context, file),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          const Text(
+            'Format .sql adalah berkas master; .sql.gz dan .tgz dikonversi saat diunduh atau diekstrak saat impor.',
+          ),
+        ],
+      ],
+    );
+  }
 
   @override
   void dispose() {

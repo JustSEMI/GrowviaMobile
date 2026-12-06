@@ -321,4 +321,93 @@ void main() {
       throwsA(isA<ApiException>()),
     );
   });
+
+  test('controlDevice sends actuator payload and propagates 503 broker offline error', () async {
+    final sent = <Map<String, dynamic>>[];
+    var nextStatus = 200;
+    final api = GrowviaApi(
+      baseUrl: 'https://growvia.example/api/v1',
+      client: MockClient((request) async {
+        expect(request.url.path, '/api/v1/devices/control');
+        expect(request.method, 'POST');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sent.add(body);
+        if (nextStatus == 503) {
+          return http.Response(
+            jsonEncode({
+              'message':
+                  'Broker MQTT tidak terhubung. Perintah tidak terkirim ke perangkat.',
+              'published': false,
+              'control': body,
+            }),
+            503,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'message': body['mode'] == 'auto'
+                ? 'Mode perangkat dikembalikan ke otomatis.'
+                : 'Perintah perangkat dikirim ke broker MQTT.',
+            'published': true,
+            'control': {
+              'node': body['node'],
+              'actuator': body['actuator'],
+              'mode': body['mode'],
+              'state': body['mode'] == 'auto' ? null : body['state'],
+            },
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(api.close);
+
+    final pumpOn = await api.controlDevice(
+      'test-token',
+      node: 'node2',
+      actuator: 'pump',
+      mode: 'manual',
+      state: true,
+    );
+    expect(pumpOn.published, isTrue);
+    expect(pumpOn.mode, 'manual');
+    expect(pumpOn.state, isTrue);
+    expect(sent.last, {
+      'node': 'node2',
+      'actuator': 'pump',
+      'mode': 'manual',
+      'state': true,
+    });
+
+    final pumpAuto = await api.controlDevice(
+      'test-token',
+      node: 'node2',
+      actuator: 'pump',
+      mode: 'auto',
+    );
+    expect(pumpAuto.mode, 'auto');
+    expect(pumpAuto.state, isNull);
+    expect(sent.last.containsKey('state'), isFalse);
+
+    nextStatus = 503;
+    await expectLater(
+      api.controlDevice(
+        'test-token',
+        node: 'node1',
+        actuator: 'fan1',
+        mode: 'manual',
+        state: true,
+      ),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.status, 'status', 503)
+            .having(
+              (e) => e.message,
+              'message',
+              'Broker MQTT tidak terhubung. Perintah tidak terkirim ke perangkat.',
+            ),
+      ),
+    );
+  });
 }

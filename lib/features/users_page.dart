@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_controller.dart';
+import '../core/tokens.dart';
 import '../data/workspace_models.dart';
 import '../ui/components.dart';
+import '../ui/growvia_components.dart';
 import '../ui/growvia_icon.dart';
 import '../ui/management_components.dart';
 
@@ -200,14 +202,75 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
     }
   }
 
+  Widget _summaryBar(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    final items = result?.data ?? const <UserAccount>[];
+    final admins = items.where((u) => u.isAdmin).length;
+    final activeCount = items.where((u) => u.isActive).length;
+
+    return Panel(
+      padding: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const GrowviaIconTile(icon: 'users', tone: 'green', size: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${result?.total ?? 0} akun terdaftar',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink,
+                      ),
+                    ),
+                    Text(
+                      result == null
+                          ? 'Memuat daftar pengguna...'
+                          : '$admins admin · $activeCount aktif di halaman ini',
+                      style: TextStyle(fontSize: 12, color: t.secondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (!editorOpen) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                key: const Key('user-add'),
+                onPressed: busy ? null : () => edit(),
+                icon: const GrowviaIcon('plus', size: 18),
+                label: const Text('Tambah pengguna'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget editor() => Panel(
     child: AutofillGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          managementHeading(
-            context,
-            editing == null ? 'Tambah pengguna' : 'Edit pengguna',
+          ManagementSectionHeader(
+            eyebrow: editing == null ? 'Anggota baru' : 'Ubah akses',
+            title: editing == null ? 'Tambah pengguna' : 'Edit pengguna',
+            subtitle: editing == null
+                ? 'Berikan akses dashboard dan kontrol sesuai peran.'
+                : 'Perbarui profil, peran, atau atur ulang kata sandi.',
+            icon: editing == null ? 'plus' : 'edit',
+            tone: 'green',
           ),
           ManagementField(
             id: 'user-name',
@@ -238,9 +301,15 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
               }),
             )
           else
-            const Padding(
-              padding: EdgeInsets.only(bottom: 16),
-              child: Text(
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: GrowviaTokens.of(context).soft,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: GrowviaTokens.of(context).line),
+              ),
+              child: const Text(
                 'Akun Anda · Administrator. Peran sendiri tidak dapat diturunkan.',
               ),
             ),
@@ -254,7 +323,8 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
             enabled: !busy,
             error: failure?.field('password'),
             autofill: const [AutofillHints.newPassword],
-            hint: 'Minimal 8 karakter. Jangan bagikan kata sandi di catatan aktivitas.',
+            hint:
+                'Minimal 8 karakter. Jangan bagikan kata sandi di catatan aktivitas.',
           ),
           if (editing != null)
             ManagementField(
@@ -265,7 +335,8 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
               enabled: !busy,
               error: failure?.field('admin_password'),
               autofill: const [AutofillHints.password],
-              hint: 'Kata sandi akun Anda saat ini; wajib jika email atau kata sandi pengguna diubah.',
+              hint:
+                  'Kata sandi akun Anda saat ini; wajib jika email atau kata sandi pengguna diubah.',
             ),
           Wrap(
             spacing: 12,
@@ -296,44 +367,279 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
       ),
     ),
   );
-  Widget userCard(UserAccount user) {
-    final self = user.id == controller.session?.userId;
+
+  Widget _filterPanel(BuildContext context) {
+    final t = GrowviaTokens.of(context);
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Panel(
+      padding: 16,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${user.name}${self ? ' · Anda' : ''}',
-            style: Theme.of(context).textTheme.titleMedium,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Cari & saring anggota',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: t.ink,
+                ),
+              ),
+              if (appliedQ.isNotEmpty ||
+                  appliedRole.isNotEmpty ||
+                  appliedStatus.isNotEmpty ||
+                  appliedSort != 'newest')
+                const GrowviaBadge('Difilter', tone: 'blue', uppercase: false),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(user.email),
-          const SizedBox(height: 8),
-          Text(
-            '${user.isAdmin ? 'Administrator' : 'Petani'} · ${user.isActive ? 'Aktif' : 'Nonaktif'}',
-          ),
-          if (user.createdAt != null)
-            Text('Dibuat ${utcLabel(user.createdAt)}'),
           const SizedBox(height: 12),
+          ManagementField(
+            id: 'users-q',
+            label: 'Cari nama atau email',
+            controller: q,
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 420 && scale <= 1.3;
+              if (!twoCols) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ManagementSelector(
+                      id: 'users-role',
+                      label: 'Hak akses',
+                      value: role,
+                      options: const {
+                        '': 'Semua hak akses',
+                        'admin': 'Administrator',
+                        'user': 'Petani',
+                      },
+                      onChanged: (v) => setState(() => role = v),
+                    ),
+                    ManagementSelector(
+                      id: 'users-status',
+                      label: 'Status',
+                      value: status,
+                      options: const {
+                        '': 'Semua status',
+                        'active': 'Aktif',
+                        'inactive': 'Nonaktif',
+                      },
+                      onChanged: (v) => setState(() => status = v),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: ManagementSelector(
+                      id: 'users-role',
+                      label: 'Hak akses',
+                      value: role,
+                      options: const {
+                        '': 'Semua hak akses',
+                        'admin': 'Administrator',
+                        'user': 'Petani',
+                      },
+                      onChanged: (v) => setState(() => role = v),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ManagementSelector(
+                      id: 'users-status',
+                      label: 'Status',
+                      value: status,
+                      options: const {
+                        '': 'Semua status',
+                        'active': 'Aktif',
+                        'inactive': 'Nonaktif',
+                      },
+                      onChanged: (v) => setState(() => status = v),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          ManagementSelector(
+            id: 'users-sort',
+            label: 'Urutan',
+            value: sort,
+            options: const {
+              'newest': 'Terbaru',
+              'oldest': 'Terlama',
+              'name_asc': 'Nama A–Z',
+              'name_desc': 'Nama Z–A',
+            },
+            onChanged: (v) => setState(() {
+              sort = v;
+            }),
+          ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton(
+                key: const Key('users-apply'),
+                onPressed: loading || busy ? null : apply,
+                child: const Text('Terapkan filter'),
+              ),
+              OutlinedButton(
+                onPressed: loading || busy
+                    ? null
+                    : () {
+                        setState(() {
+                          q.clear();
+                          role = '';
+                          status = '';
+                          sort = 'newest';
+                        });
+                        apply();
+                      },
+                child: const Text('Reset filter'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget userCard(UserAccount user) {
+    final t = GrowviaTokens.of(context);
+    final self = user.id == controller.session?.userId;
+    final initial = user.name.trim().isEmpty
+        ? '?'
+        : user.name.trim().characters.first.toUpperCase();
+
+    return Panel(
+      padding: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: user.isAdmin ? t.avatarSurface : t.paleGreen,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: user.isAdmin ? t.avatarLine : t.successLine,
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    initial,
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: user.isAdmin ? t.avatarInk : t.green,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${user.name}${self ? ' · Anda' : ''}',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: t.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        GrowviaIcon('mail', size: 13, color: t.muted),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            user.email,
+                            style: TextStyle(fontSize: 13, color: t.secondary),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              GrowviaBadge(
+                user.isAdmin ? 'Administrator' : 'Petani',
+                tone: user.isAdmin ? 'green' : 'neutral',
+                uppercase: false,
+              ),
+              GrowviaBadge(
+                user.isActive ? 'Aktif' : 'Nonaktif',
+                tone: user.isActive ? 'green' : 'red',
+                dot: true,
+                uppercase: false,
+              ),
+              if (user.createdAt != null)
+                Text(
+                  'Dibuat ${displayTimestampLabel(user.createdAt)}',
+                  style: TextStyle(fontSize: 11.5, color: t.muted),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: t.line),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton(
+              OutlinedButton.icon(
                 key: Key('user-edit-${user.id}'),
                 onPressed: busy ? null : () => edit(user),
-                child: const Text('Edit'),
+                icon: const GrowviaIcon('edit', size: 15),
+                label: const Text('Edit'),
               ),
               if (!self) ...[
-                TextButton(
+                OutlinedButton(
                   key: Key('user-status-${user.id}'),
                   onPressed: busy ? null : () => changeStatus(user),
                   child: Text(user.isActive ? 'Nonaktifkan' : 'Aktifkan'),
                 ),
-                TextButton(
+                TextButton.icon(
                   key: Key('user-delete-${user.id}'),
                   onPressed: busy ? null : () => remove(user),
-                  child: Text(
+                  icon: GrowviaIcon(
+                    'trash',
+                    size: 15,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  label: Text(
                     'Hapus',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
@@ -353,97 +659,15 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
     'Pengguna',
     () => [
       const PageIntro(
-        eyebrow: 'Administrasi',
-        title: 'Kelola akses',
+        eyebrow: 'Kelola / Pengguna',
+        title: 'Anggota kebun',
         description:
-            'Cari pengguna dan kelola peran akun Growvia yang sudah ada.',
+            'Kelola akun administrator dan petani, status akses, serta keamanan kredensial ruang kerja.',
       ),
       ...feedback,
+      _summaryBar(context),
       if (editorOpen) editor(),
-      if (!editorOpen)
-        FilledButton.icon(
-          key: const Key('user-add'),
-          onPressed: busy ? null : () => edit(),
-          icon: const GrowviaIcon('plus'),
-          label: const Text('Tambah pengguna'),
-        ),
-      Panel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ManagementField(
-              id: 'users-q',
-              label: 'Cari nama atau email',
-              controller: q,
-            ),
-            ManagementSelector(
-              id: 'users-role',
-              label: 'Hak akses',
-              value: role,
-              options: const {
-                '': 'Semua hak akses',
-                'admin': 'Administrator',
-                'user': 'Petani',
-              },
-              onChanged: (v) => setState(() {
-                role = v;
-              }),
-            ),
-            ManagementSelector(
-              id: 'users-status',
-              label: 'Status',
-              value: status,
-              options: const {
-                '': 'Semua status',
-                'active': 'Aktif',
-                'inactive': 'Nonaktif',
-              },
-              onChanged: (v) => setState(() {
-                status = v;
-              }),
-            ),
-            ManagementSelector(
-              id: 'users-sort',
-              label: 'Urutan',
-              value: sort,
-              options: const {
-                'newest': 'Terbaru',
-                'oldest': 'Terlama',
-                'name_asc': 'Nama A–Z',
-                'name_desc': 'Nama Z–A',
-              },
-              onChanged: (v) => setState(() {
-                sort = v;
-              }),
-            ),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                FilledButton(
-                  key: const Key('users-apply'),
-                  onPressed: loading || busy ? null : apply,
-                  child: const Text('Terapkan filter'),
-                ),
-                TextButton(
-                  onPressed: loading || busy
-                      ? null
-                      : () {
-                          setState(() {
-                            q.clear();
-                            role = '';
-                            status = '';
-                            sort = 'newest';
-                          });
-                          apply();
-                        },
-                  child: const Text('Reset filter'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+      _filterPanel(context),
       if (loading)
         const LinearProgressIndicator(semanticsLabel: 'Memuat pengguna'),
       if (loadFailure != null)
@@ -452,7 +676,8 @@ class _UsersPageState extends ProtectedManagementState<UsersPage> {
         if (result!.data.isEmpty)
           const Notice(
             title: 'Tidak ada pengguna',
-            message: 'Tidak ada hasil untuk filter ini. Ubah pencarian atau reset filter.',
+            message:
+                'Tidak ada hasil untuk filter ini. Ubah pencarian atau reset filter.',
           ),
         ManagementPagination(
           page: result!.currentPage,

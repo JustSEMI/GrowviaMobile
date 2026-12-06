@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../core/time_format.dart';
 import '../core/tokens.dart';
 import '../data/reading.dart';
 import 'components.dart';
@@ -57,7 +58,7 @@ class ReadingChart extends StatelessWidget {
                     Text(
                       ordered.isEmpty
                           ? 'Belum ada data untuk digambarkan.'
-                          : '${ordered.length} pembacaan · ${ordered.first.unit} · waktu UTC',
+                          : '${ordered.length} pembacaan · ${ordered.first.unit} · waktu $displayTimezoneLabel',
                       style: TextStyle(
                         fontSize: 12,
                         color: scheme.onSurfaceVariant,
@@ -93,11 +94,11 @@ class ReadingChart extends StatelessWidget {
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               decoration: BoxDecoration(
-                color: tokens.soft,
-                border: Border.all(color: tokens.line),
-                borderRadius: BorderRadius.circular(12),
+                border: Border.symmetric(
+                  horizontal: BorderSide(color: tokens.line),
+                ),
               ),
               child: Wrap(
                 spacing: 16,
@@ -188,8 +189,7 @@ class ReadingChart extends StatelessWidget {
     );
   }
 
-  String _time(DateTime value) =>
-      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+  String _time(DateTime value) => formatCompactStamp(value, withZone: false);
 
   static double _min(List<Reading> readings) =>
       readings.map((r) => r.value).reduce(math.min);
@@ -417,7 +417,7 @@ class MoistureGauge extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           valid
-              ? 'Terakhir: ${reading!.recordedAt.toIso8601String()} UTC'
+              ? 'Terakhir: ${formatFullTimestamp(reading!.recordedAt, withSeconds: true)}'
               : 'Menunggu data sensor yang valid. Tidak ada angka simulasi.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12.5, color: c.onSurfaceVariant),

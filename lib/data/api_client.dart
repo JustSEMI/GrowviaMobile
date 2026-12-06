@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'api_endpoint.dart';
+import 'device_notification.dart';
 import 'reading.dart';
 import 'workspace_models.dart';
 
@@ -47,6 +48,52 @@ class AccountMutation {
     role: user.role,
     isActive: user.isActive,
   );
+}
+
+class DeviceControlResult {
+  const DeviceControlResult({
+    required this.node,
+    required this.actuator,
+    required this.mode,
+    required this.published,
+    required this.message,
+    this.state,
+  });
+
+  final String node;
+  final String actuator;
+  final String mode;
+  final bool? state;
+  final bool published;
+  final String message;
+
+  factory DeviceControlResult.fromJson(Map<String, dynamic> json) {
+    final control = jsonObject(json['control']);
+    final published = jsonValue<bool>(json, 'published');
+    if (!published) throw const FormatException();
+    final rawState = control['state'];
+    if (rawState != null && rawState is! bool) throw const FormatException();
+    return DeviceControlResult(
+      node: jsonValue<String>(control, 'node'),
+      actuator: jsonValue<String>(control, 'actuator'),
+      mode: jsonValue<String>(control, 'mode'),
+      state: rawState as bool?,
+      published: published,
+      message: jsonValue<String>(json, 'message'),
+    );
+  }
+}
+
+class SystemSettingsSaveResult {
+  const SystemSettingsSaveResult({
+    required this.settings,
+    required this.message,
+    this.published,
+  });
+
+  final Map<String, String> settings;
+  final String message;
+  final bool? published;
 }
 
 class GrowviaApi {
@@ -248,7 +295,7 @@ class GrowviaApi {
     return _parse(() => stringMap(json['settings']));
   }
 
-  Future<Map<String, String>> saveSystemSettings(
+  Future<SystemSettingsSaveResult> saveSystemSettings(
     String token,
     String section,
     Map<String, dynamic> values,
@@ -260,9 +307,52 @@ class GrowviaApi {
       body: {'section': section, 'values': values},
     );
     return _parse(() {
-      jsonValue<String>(json, 'message');
-      return stringMap(json['settings']);
+      final rawPublished = json['published'];
+      if (rawPublished != null && rawPublished is! bool) {
+        throw const FormatException();
+      }
+      return SystemSettingsSaveResult(
+        settings: stringMap(json['settings']),
+        message: jsonValue<String>(json, 'message'),
+        published: rawPublished as bool?,
+      );
     });
+  }
+
+  Future<DeviceControlResult> controlDevice(
+    String token, {
+    required String node,
+    required String actuator,
+    String mode = 'manual',
+    bool? state,
+  }) async {
+    final json = await _json(
+      'POST',
+      'devices/control',
+      token: token,
+      body: {
+        'node': node,
+        'actuator': actuator,
+        'mode': mode,
+        if (mode != 'auto') 'state': state,
+      },
+    );
+    return _parse(() => DeviceControlResult.fromJson(json));
+  }
+
+  Future<NotificationFeed> notifications(String token) async {
+    final json = await _json('GET', 'notifications', token: token);
+    return _parse(() => NotificationFeed.fromJson(json));
+  }
+
+  Future<int> markNotificationsRead(String token) async {
+    final json = await _json(
+      'POST',
+      'notifications/read',
+      token: token,
+      body: const {},
+    );
+    return _parse(() => jsonValue<int>(json, 'unread_count'));
   }
 
   Future<AccountMutation> updateProfile(
@@ -327,6 +417,42 @@ class GrowviaApi {
       throw const ApiException('Nama berkas backup tidak valid.');
     }
     await _json('DELETE', 'backups/$name', token: token);
+  }
+
+  Future<String> restoreBackup(String token, String name) async {
+    if (!RegExp(r'^growvia-\d{8}-\d{6}\.sql$').hasMatch(name)) {
+      throw const ApiException('Nama berkas backup tidak valid.');
+    }
+    final json = await _json('POST', 'backups/$name/restore', token: token);
+    return _parse(() => jsonValue<String>(json, 'message'));
+  }
+
+  Future<({BackupFile? backup, String message})> importBackup(
+    String token, {
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    _parse(() => _token(token));
+    final safeName = fileName.trim();
+    if (safeName.isEmpty || bytes.isEmpty) {
+      throw const ApiException('Pilih berkas SQL atau arsip backup yang valid.');
+    }
+    final request = http.MultipartRequest('POST', base.resolve('backups/import'))
+      ..followRedirects = false
+      ..headers['Accept'] = 'application/json'
+      ..headers['Authorization'] = 'Bearer $token'
+      ..files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: safeName),
+      );
+    final json = await _sendJsonRequest(request, token: token);
+    return _parse(() {
+      final rawBackup = json['backup'];
+      final backup = rawBackup is Map<String, dynamic>
+          ? BackupFile.fromJson(rawBackup)
+          : null;
+      final message = jsonValue<String>(json, 'message');
+      return (backup: backup, message: message);
+    });
   }
 
   Future<List<int>> downloadBackup(
@@ -470,6 +596,20 @@ class GrowviaApi {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
     }
+    return _sendJsonRequest(
+      request,
+      body: body,
+      token: token,
+      expectedStatus: expectedStatus,
+    );
+  }
+
+  Future<Map<String, dynamic>> _sendJsonRequest(
+    http.BaseRequest request, {
+    Map<String, dynamic>? body,
+    String? token,
+    int? expectedStatus,
+  }) async {
     try {
       final streamed = await _client.send(request).timeout(timeout);
       final response = await http.Response.fromStream(streamed)
@@ -505,6 +645,15 @@ class GrowviaApi {
         throw ApiException(
           'Server mengalihkan permintaan. Gunakan URL REST API langsung.',
           status: response.statusCode,
+        );
+      }
+      if (response.statusCode == 503) {
+        throw ApiException(
+          _safeMessageFromResponse(
+            response,
+            fallback: 'Server belum dapat memproses permintaan. Coba kembali nanti.',
+          ),
+          status: 503,
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -584,6 +733,26 @@ class GrowviaApi {
       );
     } on FormatException {
       return const ApiException(fallback, status: 422);
+    }
+  }
+
+  String _safeMessageFromResponse(
+    http.Response response, {
+    required String fallback,
+  }) {
+    try {
+      final json = jsonObject(jsonDecode(utf8.decode(response.bodyBytes)));
+      final value = json['message'];
+      if (value is! String) return fallback;
+      final trimmed = value.trim();
+      if (trimmed.isEmpty ||
+          trimmed.length > 400 ||
+          trimmed.contains(RegExp(r'[<>\x00-\x08]'))) {
+        return fallback;
+      }
+      return trimmed;
+    } on FormatException {
+      return fallback;
     }
   }
 
