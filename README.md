@@ -1,180 +1,94 @@
-# Growvia Mobile — Buka di Android Studio & Build APK
+# Growvia Mobile — Smart Greenhouse App (Flutter)
 
-Panduan memasukkan proyek Flutter ini ke Android Studio, cara membangun APK, dan letak hasil build-nya.
+Android app for the Growvia smart greenhouse: live sensor readings, charts, and fan/pump control (auto or manual) for Device 1 (climate) and Device 2 (soil & water). It talks to the [Growvia backend](https://github.com/JustSEMI/Growvia) REST API (`/api/v1`) — start the backend first, or point the app at the deployed one.
 
-Catatan: dokumen ini khusus langkah build. Informasi proyek yang sebelumnya ada di README ini — kontrak REST API `/api/v1`, status fitur, dan alur uji di HP via USB — masih tersimpan sebagai backup di `D:/Kuliah/SEMESTER 3/PBL/Tools/growvia-mobile/readme-mobile-lama.md`, dan ringkasan klien mobile tetap ada di `../Growvia/CONTEXT.md` bagian 13.
+**App ID:** `com.growvia.mobile` (fixed after first release — don't change it)
 
-## Prasyarat (sudah ada di mesin ini)
-
-| Alat | Lokasi | Catatan |
-|---|---|---|
-| Android Studio | `D:/Android Studio` | Gradle JDK memakai JBR bawaan: `D:/Android Studio/jbr` |
-| Flutter SDK | `D:/Flutter` | Jangan dipindahkan ke folder berspasi |
-| Android SDK | `D:/Android SDK` | Berisi platform-tools (adb) dan build-tools |
-| Proyek | `D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile` | Flutter 3.47.4 / Dart 3.13.3; Gradle 9.3.1 + AGP 9.1.0 |
-
-Perhatian:
-
-- `android/local.properties` sudah memuat `flutter.sdk=D:\Flutter` dan `sdk.dir=D:\Android SDK`. Bila proyek dipindah ke mesin lain, perbarui dua baris itu.
-- Di terminal, path berspasi wajib dikutip.
-- Jangan memakai drive virtual (`subst`), junction, atau alias partisi untuk menyiasati path. Path proyek valid tanpa trik apa pun.
-
-## 1. Memasukkan proyek ke Android Studio
-
-1. Buka Android Studio → **Open** (bukan New Project).
-2. Pilih folder root proyek `D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile` — folder yang berisi `pubspec.yaml`, **bukan** subfolder `android/`.
-3. Pilih *Trust project* bila diminta, lalu tunggu indexing dan Gradle sync pertama selesai. Sync pertama dapat mengunduh Gradle wrapper; setelah itu tersimpan di cache.
-4. Bila Android Studio belum mengenalinya sebagai proyek Flutter: `File > Settings > Plugins > Marketplace`, pasang plugin **Flutter** (plugin **Dart** ikut terpasang), restart IDE, lalu buka ulang folder proyek.
-5. Periksa pengaturan di `File > Settings`:
-   - **Languages & Frameworks > Flutter** → Flutter SDK path: `D:/Flutter`
-   - **Languages & Frameworks > Android SDK** → Android SDK Location: `D:/Android SDK`
-   - **Build, Execution, Deployment > Build Tools > Gradle** → Gradle JDK: **Embedded JDK** (JBR Android Studio)
-6. Buka `pubspec.yaml`, klik **Pub get** (atau `File > Sync Project with Gradle Files`) agar dependency proyek terpasang di cache pub lokal.
-
-Alternatif tanpa plugin Flutter: Open → pilih folder `D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile/android`. Android Studio membacanya sebagai proyek Gradle Android biasa, dan build lewat Gradle di bagian 3 tetap jalan. Namun tombol **Run**, Hot Reload, dan analisis Dart membutuhkan plugin Flutter dengan folder root terbuka.
-
-## 2. Mode build
-
-- `debug` — default; dipakai untuk menjalankan aplikasi ke device/emulator.
-- `release` — build produksi; lihat catatan penandatanganan di bagian 3.
-
-Variant aktif bisa dilihat di panel **Build Variants** (sisi kiri bawah IDE).
-
-## 3. Membangun APK
-
-### Dari Android Studio
-
-1. Pastikan variant di panel **Build Variants** (debug default; pilih release untuk APK produksi).
-2. Menu **Build > Flutter > Build APK** (atau **Build > Flutter > Build App Bundle** untuk file `.aab`).
-3. Tunggu build selesai; hasilnya di lokasi pada bagian 4, dan Event Log menampilkan path lengkapnya.
-
-### Dari terminal
-
-Path berspasi wajib dikutip:
+## Quick start
 
 ```sh
-cd "D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile"
-
-"D:/Flutter/bin/flutter.bat" pub get
-"D:/Flutter/bin/flutter.bat" build apk --debug --target-platform android-arm64
-"D:/Flutter/bin/flutter.bat" build apk --release --target-platform android-arm64
-"D:/Flutter/bin/flutter.bat" build apk --split-per-abi
-
-# App bundle untuk Play Store
-"D:/Flutter/bin/flutter.bat" build appbundle
+flutter pub get
+flutter run          # debug build on a connected device/emulator
 ```
 
-Bila Gradle gagal menemukan Java:
+Before claiming a build is ready, run:
 
 ```sh
-export JAVA_HOME="D:/Android Studio/jbr"
+flutter analyze
+flutter test
 ```
 
-Alternatif Gradle murni (tanpa CLI Flutter), dari folder `android/`:
+## Build an APK
 
 ```sh
-cd "D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile/android"
-export JAVA_HOME="D:/Android Studio/jbr"
-./gradlew assembleDebug
-./gradlew assembleRelease
+flutter build apk --debug                            # app-debug.apk
+flutter build apk --release                          # app-release.apk
+flutter build apk --split-per-abi                    # one APK per ABI
+flutter build appbundle                              # .aab for Play Store
 ```
 
-### Bila muncul `No Android SDK found`
+Outputs:
 
-Pesan ini muncul ketika `flutter.bat` dijalankan langsung tanpa variabel `ANDROID_HOME`. Solusinya sekali saja dan permanen — tersimpan di konfigurasi Flutter, berlaku di semua shell (PowerShell, cmd, bash); cukup restart editor setelahnya:
-
-```sh
-"D:/Flutter/bin/flutter.bat" config --android-sdk "D:/Android SDK"
-"D:/Flutter/bin/flutter.bat" config --jdk-dir "D:/Android Studio/jbr"
-```
-
-Cek dengan `flutter doctor --no-color`. Catatan `cmdline-tools component is missing` di doctor tidak memblokir build APK.
-
-### Penandatanganan APK rilis
-
-Saat ini `android/key.properties` **belum ada** (yang tersedia hanya template `android/key.properties.example`). Konsekuensinya:
-
-- APK debug tidak pernah memakai keystore rilis — aman untuk uji lokal.
-- APK rilis otomatis memakai **debug signing** agar tetap bisa dibangun lokal; build seperti ini **tidak boleh diunggah** ke Play Store.
-
-Untuk rilis beneran:
-
-```sh
-keytool -genkeypair -v -keystore android/growvia-release.jks \
-  -keyalg RSA -keysize 2048 -validity 10000 -alias growvia
-```
-
-Lalu salin `android/key.properties.example` menjadi `android/key.properties` dan isi `storePassword`, `keyPassword`, `keyAlias`, `storeFile`. Berkas ini serta `*.jks`/`*.keystore` tidak boleh di-commit; simpan keystore dan kata sandinya di luar proyek — hilang berarti aplikasi tidak bisa diperbarui lagi di Play Store.
-
-Verifikasi sertifikat APK rilis:
-
-```sh
-"D:/Android SDK/build-tools/<versi>/apksigner.bat" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
-```
-
-Sertifikatnya harus milik Anda, bukan `Android Debug`.
-
-## 4. Letak output build
-
-Path di bawah relatif terhadap folder proyek:
-
-| Perintah | File hasil |
+| Command | Output |
 |---|---|
-| `flutter build apk --debug` | `build/app/outputs/flutter-apk/app-debug.apk` (beserta `.sha1`) |
-| `flutter build apk --release` | `build/app/outputs/flutter-apk/app-release.apk` (beserta `.sha1`) |
-| `flutter build apk --split-per-abi` | `build/app/outputs/flutter-apk/app-<abi>-release.apk`, mis. `app-arm64-v8a-release.apk` |
+| `flutter build apk --debug` | `build/app/outputs/flutter-apk/app-debug.apk` |
+| `flutter build apk --release` | `build/app/outputs/flutter-apk/app-release.apk` |
+| `flutter build apk --split-per-abi` | `build/app/outputs/flutter-apk/app-<abi>-release.apk` |
 | `flutter build appbundle` | `build/app/outputs/bundle/release/app-release.aab` |
-| `./gradlew assembleDebug` (dari `android/`) | `build/app/outputs/apk/debug/app-debug.apk` |
-| `./gradlew assembleRelease` (dari `android/`) | `build/app/outputs/apk/release/app-release.apk` |
 
-Path absolut contoh: `D:/Kuliah/SEMESTER 3/PBL/Growvia Mobile/build/app/outputs/flutter-apk/app-debug.apk`.
-
-`flutter clean` menghapus seluruh folder `build/`; jalankan `flutter pub get` kembali sebelum build berikutnya.
-
-Pasang APK ke HP:
+Install on a phone:
 
 ```sh
-"D:/Android SDK/platform-tools/adb.exe" install -r "build/app/outputs/flutter-apk/app-debug.apk"
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-## 5. Build di GitHub & Auto-Update Langsung dari HP
+> `flutter clean` wipes `build/` — run `flutter pub get` again before the next build.
 
-Workflow [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) otomatis menjalankan `flutter analyze`, `flutter test`, dan membangun APK Android di GitHub Actions.
+## Environment setup (this machine)
 
-### Menyiapkan Keystore Rilis Tetap (Sekali Saja)
-
-Agar HP Android bisa memperbarui aplikasi langsung **tanpa uninstall** (data login tetap aman), setiap rilis wajib ditandatangani keystore yang sama:
-
-```powershell
-& "D:\Android Studio\jbr\bin\keytool.exe" -genkeypair -v `
-  -keystore android/growvia-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias growvia
-
-[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "android/growvia-release.jks").Path)) | Set-Clipboard
-```
-
-Tambahkan 4 secret berikut di repo GitHub (**Settings -> Secrets and variables -> Actions -> New repository secret**):
-
-| Secret | Isi |
+| Tool | Location |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | Hasil base64 dari clipboard di atas |
-| `ANDROID_KEYSTORE_PASSWORD` | Password keystore saat generate |
+| Flutter SDK | `D:/Flutter` |
+| Android Studio (+ JBR) | `D:/Android Studio` (`D:/Android Studio/jbr`) |
+| Android SDK | `D:/Android SDK` |
+
+- Quote paths with spaces in the terminal.
+- `android/local.properties` holds `flutter.sdk` and `sdk.dir` — update them if you move the project.
+- If Gradle can't find Java: `export JAVA_HOME="D:/Android Studio/jbr"`
+- If you see `No Android SDK found`, run once: `flutter config --android-sdk "D:/Android SDK"` and `flutter config --jdk-dir "D:/Android Studio/jbr"`, then restart your editor.
+- **Android Studio:** open the project **root folder** (the one with `pubspec.yaml`), not the `android/` subfolder. Install the Flutter + Dart plugins if the IDE doesn't recognize it as a Flutter project.
+
+## Release signing
+
+Local release builds fall back to debug signing when `android/key.properties` is missing — fine for testing, **never upload those to the Play Store**.
+
+Real releases are built by GitHub Actions (`.github/workflows/android-release.yml`) with a fixed keystore stored as repository secrets, so phones can update in place without uninstalling:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Base64 of `growvia-release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
 | `ANDROID_KEY_ALIAS` | `growvia` |
-| `ANDROID_KEY_PASSWORD` | Password key alias |
+| `ANDROID_KEY_PASSWORD` | Key password |
 
-*(Simpan file `growvia-release.jks` di tempat aman di luar Git; jangan pernah di-commit.)*
+Generate the keystore once (keep the `.jks` **outside** Git — losing it means the app can never be updated again):
 
-### Cara Merilis Update Baru
+```sh
+keytool -genkeypair -v -keystore android/growvia-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias growvia
+```
 
-- **Otomatis lewat Git Tag**:
-  ```sh
-  git tag v0.1.1
-  git push origin v0.1.1
-  ```
-- **Manual dari browser GitHub**: buka tab **Actions -> Android Build & Release -> Run workflow**, isi `tag` (mis. `v0.1.1`) dan catatan rilis opsional, lalu jalankan.
+Copy `android/key.properties.example` to `android/key.properties` and fill it in locally. Both files are git-ignored.
 
-Setelah GitHub Release terbit, aplikasi di HP akan otomatis mendeteksi versi baru (menampilkan banner di atas layar utama atau lewat **Pengaturan -> Cek pembaruan aplikasi**), mengunduh APK secara langsung, lalu membuka pemasang Android.
+To ship an update, push a version tag (or run the workflow manually from the GitHub Actions tab):
 
-## Catatan
+```sh
+git tag v0.1.3
+git push origin v0.1.3
+```
 
-- ID aplikasi sudah final dan seragam di kedua platform: **`com.growvia.mobile`** — jangan diubah setelah rilis store.
-- Sebelum mengklaim build siap diuji: jalankan `flutter test` dan `flutter analyze` terlebih dahulu.
+The workflow runs `flutter analyze` + `flutter test`, builds a signed APK, and publishes a GitHub Release. Installed apps detect the new version and offer an in-app update.
+
+## Notes
+
+- CI pins Flutter **3.47.4** — keep the local SDK on the same version to match CI.
+- Full API contract and feature status: see the backend repo's `CONTEXT.md` (section 13 covers the mobile client).
