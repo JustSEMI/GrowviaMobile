@@ -888,11 +888,14 @@ class AppController extends ChangeNotifier {
         _pendingActuatorStates.remove(key);
       }
       _actuatorFeedback[key] = (message: result.message, isError: false);
-      if (node == 'node2' && actuator == 'pump' && workspace != null) {
+      final modeKey = actuator == 'fan1' ? 'fan_mode' : 'pump_mode';
+      if (((node == 'node2' && actuator == 'pump') ||
+              (node == 'node1' && actuator == 'fan1')) &&
+          workspace != null) {
         workspace = WorkspaceData(
           settings: Map.unmodifiable({
             ...workspace!.settings,
-            'pump_mode': result.mode,
+            modeKey: result.mode,
           }),
           counts: workspace!.counts,
           recentActivities: workspace!.recentActivities,

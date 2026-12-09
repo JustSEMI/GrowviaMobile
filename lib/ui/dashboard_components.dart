@@ -100,9 +100,10 @@ class _ActuatorViewState {
     final isPending =
         pendingTarget != null &&
         (!telemetryKnown || pendingTarget != telemetryOn);
+    final modeKey = actuator == 'fan1' ? 'fan_mode' : 'pump_mode';
     final isAuto =
         supportsAutoMode &&
-        (controller.workspace?.settings['pump_mode'] != 'manual');
+        (controller.workspace?.settings[modeKey] != 'manual');
     return _ActuatorViewState(
       telemetryKnown: telemetryKnown,
       telemetryOn: telemetryOn,

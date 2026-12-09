@@ -154,6 +154,8 @@ class _DashboardPageState extends State<DashboardPage> {
                     actuator: 'fan1',
                     reading: fanReading,
                     actionKey: const Key('quick-control-fan1'),
+                    autoKey: const Key('quick-control-fan1-auto'),
+                    supportsAutoMode: true,
                   ),
             metrics: [
               MetricCellData(

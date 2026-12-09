@@ -155,17 +155,22 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
           : settings?['pump_mode'] == 'auto'
           ? 'Otomatis'
           : null;
+      final fanModeLabel = settings?['fan_mode'] == 'manual'
+          ? 'Manual'
+          : settings?['fan_mode'] == 'auto'
+          ? 'Otomatis'
+          : null;
       final targetRows = climate
           ? <String, String>{
-              'Suhu udara':
-                  '${settings?['th_suhu_min'] ?? '—'}–${settings?['th_suhu_max'] ?? '—'} °C',
+              'Mode kipas': fanModeLabel ?? '—',
+              'Suhu maksimum':
+                  '${settings?['th_suhu_max'] ?? '—'} °C',
               'Kelembapan udara':
                   '${settings?['th_hum_min'] ?? '—'}–${settings?['th_hum_max'] ?? '—'}%',
             }
           : <String, String>{
               'Mode pompa': pumpModeLabel ?? '—',
               'Ambang mulai menyiram': '< ${settings?['soil_on'] ?? '—'}%',
-              'Ambang berhenti menyiram': '> ${settings?['soil_off'] ?? '—'}%',
               'Tandon minimum': '${settings?['tank_min'] ?? '—'}%',
               'Durasi maksimum': '${settings?['pump_max_run'] ?? '—'} menit',
             };
@@ -322,8 +327,10 @@ class _NodeDetailPageState extends State<NodeDetailPage> {
                         label: climate ? 'Kipas' : 'Status pompa',
                         reading: actuatorReading,
                         actionKey: Key('control-$actuatorKey'),
-                        modeKey: climate ? null : const Key('control-pump-mode'),
-                        supportsAutoMode: !climate,
+                        modeKey: climate
+                            ? const Key('control-fan1-mode')
+                            : const Key('control-pump-mode'),
+                        supportsAutoMode: true,
                       ),
                     ],
                   ),

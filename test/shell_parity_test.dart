@@ -401,15 +401,14 @@ void main() {
             response = {
               'settings': {
                 'update_interval': '10',
-                'th_suhu_min': '25',
                 'th_suhu_max': '30',
                 'th_hum_min': '60',
                 'th_hum_max': '80',
                 'soil_on': '30',
-                'soil_off': '60',
                 'tank_min': '20',
                 'pump_max_run': '15',
                 'pump_mode': 'auto',
+                'fan_mode': 'auto',
                 'notif_pompa': '1',
                 'notif_tandon': '1',
                 'notif_offline': '1',

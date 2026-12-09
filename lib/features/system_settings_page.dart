@@ -72,8 +72,12 @@ const _sectionMeta = <
 
 const _fieldHints = <String, String>{
   'update_interval': 'Rentang 5–300 detik untuk interval sinkronisasi node.',
+  'th_suhu_max': 'Kipas nyala otomatis kalau suhu mencapai angka ini.',
+  'soil_on': 'Pompa nyala otomatis kalau tanah lebih kering dari angka ini.',
   'pump_mode':
       'Mode manual menyimpan konfigurasi; kontrol langsung ada di detail node.',
+  'fan_mode':
+      'Otomatis mengikuti ambang suhu; mode manual lewat kontrol kipas di detail node.',
   'notif_pompa': 'Pemberitahuan saat pompa menyala atau berhenti.',
   'notif_tandon': 'Pemberitahuan saat level tandon melewati batas minimum.',
   'notif_offline': 'Peringatan ketika node tidak mengirim data melampaui jeda.',
@@ -82,14 +86,13 @@ const _fieldHints = <String, String>{
 const _fields = {
   'general': {'update_interval': 'Interval pembaruan (detik)'},
   'climate': {
-    'th_suhu_min': 'Suhu minimum (°C)',
     'th_suhu_max': 'Suhu maksimum (°C)',
     'th_hum_min': 'Kelembapan minimum (%)',
     'th_hum_max': 'Kelembapan maksimum (%)',
+    'fan_mode': 'Mode kipas',
   },
   'soil': {
     'soil_on': 'Mulai menyiram di bawah (%)',
-    'soil_off': 'Berhenti menyiram di atas (%)',
     'tank_min': 'Isi minimum tandon (%)',
     'pump_max_run': 'Durasi maksimum (menit)',
     'pump_mode': 'Mode pompa',
@@ -262,9 +265,11 @@ class _SystemSettingsPageState
     final values = <String, dynamic>{};
     for (final key in _fields[target]!.keys) {
       final value = fields[key]!.text.trim();
-      if (key == 'pump_mode') {
+      if (key == 'pump_mode' || key == 'fan_mode') {
         if (!['auto', 'manual'].contains(value)) {
-          errors[key] = ['Pilih mode pompa yang valid.'];
+          errors[key] = [
+            key == 'fan_mode' ? 'Pilih mode kipas yang valid.' : 'Pilih mode pompa yang valid.',
+          ];
         }
         values[key] = value;
       } else if (key.startsWith('notif_')) {
@@ -292,7 +297,6 @@ class _SystemSettingsPageState
               'th_hum_min',
               'th_hum_max',
               'soil_on',
-              'soil_off',
               'tank_min',
             ].contains(key) &&
             (number < 0 || number > 100)) {
@@ -303,11 +307,7 @@ class _SystemSettingsPageState
     }
     final minMaxPairs = switch (target) {
       'climate' => [
-        ['th_suhu_min', 'th_suhu_max'],
         ['th_hum_min', 'th_hum_max'],
-      ],
-      'soil' => [
-        ['soil_on', 'soil_off'],
       ],
       _ => const <List<String>>[],
     };
@@ -358,7 +358,7 @@ class _SystemSettingsPageState
   Widget input(String key, String label) {
     final hint = _fieldHints[key];
     final t = GrowviaTokens.of(context);
-    if (key == 'pump_mode') {
+    if (key == 'pump_mode' || key == 'fan_mode') {
       final mode = fields[key]!.text;
       final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
       return Column(
@@ -386,7 +386,7 @@ class _SystemSettingsPageState
                     borderRadius: BorderRadius.circular(12),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      key: Key('setting-pump_mode-option-$val'),
+                      key: Key('setting-$key-option-$val'),
                       onTap: busy || loading
                           ? null
                           : () => setState(() => fields[key]!.text = val),
@@ -581,14 +581,15 @@ class _SystemSettingsPageState
   List<Widget> _buildSectionFields(String sectionId) {
     if (sectionId == 'climate') {
       return [
-        _pairRow(sectionId, 'th_suhu_min', 'th_suhu_max'),
+        input('th_suhu_max', _fields['climate']!['th_suhu_max']!),
         _pairRow(sectionId, 'th_hum_min', 'th_hum_max'),
+        input('fan_mode', _fields['climate']!['fan_mode']!),
       ];
     }
     if (sectionId == 'soil') {
       return [
-        _pairRow(sectionId, 'soil_on', 'soil_off'),
-        _pairRow(sectionId, 'tank_min', 'pump_max_run'),
+        _pairRow(sectionId, 'soil_on', 'tank_min'),
+        input('pump_max_run', _fields['soil']!['pump_max_run']!),
         input('pump_mode', _fields['soil']!['pump_mode']!),
       ];
     }

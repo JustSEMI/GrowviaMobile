@@ -20,7 +20,6 @@ import 'package:growvia_mobile/features/recovery_page.dart';
 
 const settings = <String, String>{
   'update_interval': '10',
-  'th_suhu_min': '25',
   'th_suhu_max': '30',
   'th_hum_min': '60',
   'th_hum_max': '80',
@@ -28,10 +27,10 @@ const settings = <String, String>{
   'th_co2_min': '800',
   'th_co2_max': '1200',
   'soil_on': '30',
-  'soil_off': '60',
   'tank_min': '20',
   'pump_max_run': '15',
   'pump_mode': 'auto',
+  'fan_mode': 'auto',
   'notif_pompa': '1',
   'notif_cahaya': '1',
   'notif_tandon': '1',
@@ -634,12 +633,9 @@ void main() {
         )['values']['notif_pompa'],
         false,
       );
-      await enter(tester, 'setting-th_suhu_min', '35');
+      await enter(tester, 'setting-th_suhu_max', '29');
       await tap(tester, 'settings-save-climate');
-      expect(h.requests.where((r) => r.method == 'PATCH').length, 2);
-      await enter(tester, 'setting-th_suhu_min', '24');
-      await tap(tester, 'settings-save-climate');
-      expect(stored['th_suhu_min'], '24');
+      expect(stored['th_suhu_max'], '29');
       expect(
         jsonDecode(
           h.requests.where((r) => r.method == 'PATCH').last.body,
@@ -648,7 +644,7 @@ void main() {
       );
       await enter(tester, 'setting-soil_on', '65');
       await tap(tester, 'settings-save-soil');
-      expect(h.requests.where((r) => r.method == 'PATCH').length, 3);
+      expect(h.requests.where((r) => r.method == 'PATCH').length, 4);
       await enter(tester, 'setting-soil_on', '25');
       await tap(tester, 'setting-pump_mode-option-manual');
       await tap(tester, 'settings-save-soil');
