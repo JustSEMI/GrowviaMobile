@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:growvia_mobile/core/preferences.dart';
@@ -54,11 +55,12 @@ Map<String, dynamic> _releaseJson({
   int size = 512,
   bool draft = false,
   bool prerelease = false,
+  String? sha256Hex,
   String body = 'Perbaikan kontrol kipas dan pembaruan otomatis.',
 }) => {
   'tag_name': tag,
   'name': 'Growvia Mobile $tag',
-  'body': body,
+  'body': sha256Hex == null ? body : '$body\n\nSHA-256: `$sha256Hex`',
   'draft': draft,
   'prerelease': prerelease,
   'published_at': '2026-11-27T00:00:00Z',
@@ -236,6 +238,86 @@ void main() {
 
     expect(updater.status, AppUpdateStatus.error);
     expect(platform.installedPaths, isEmpty);
+  });
+
+  test('AppUpdateController rejects APK whose SHA-256 does not match release hash', () async {
+    final tempDir = await Directory.systemTemp.createTemp('growvia-upd-sha-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final platform = _FakeUpdatePlatform(cacheDir: tempDir.path, canInstall: true);
+    final client = MockClient.streaming((request, bodyStream) async {
+      if (request.url.host == 'api.github.com') {
+        return http.StreamedResponse(
+          Stream.value(
+            utf8.encode(
+              jsonEncode(
+                _releaseJson(
+                  sha256Hex:
+                      '0000000000000000000000000000000000000000000000000000000000000000',
+                ),
+              ),
+            ),
+          ),
+          200,
+        );
+      }
+      final bytes = _fakeApkBytes(300);
+      return http.StreamedResponse(
+        Stream.value(bytes),
+        200,
+        contentLength: bytes.length,
+        request: request,
+      );
+    });
+
+    final updater = AppUpdateController(client: client, platform: platform);
+    addTearDown(updater.dispose);
+
+    await updater.checkForUpdate();
+    expect(updater.latestRelease?.expectedSha256, isNotNull);
+    await updater.downloadAndInstall();
+
+    expect(updater.status, AppUpdateStatus.error);
+    expect(updater.errorMessage, contains('Checksum'));
+    expect(platform.installedPaths, isEmpty);
+  });
+
+  test('AppUpdateController accepts APK whose SHA-256 matches release hash', () async {
+    final tempDir = await Directory.systemTemp.createTemp('growvia-upd-shaok-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final bytes = _fakeApkBytes(300);
+    final goodHash = sha256.convert(bytes).toString();
+    final platform = _FakeUpdatePlatform(cacheDir: tempDir.path, canInstall: true);
+    final client = MockClient.streaming((request, bodyStream) async {
+      if (request.url.host == 'api.github.com') {
+        return http.StreamedResponse(
+          Stream.value(
+            utf8.encode(jsonEncode(_releaseJson(sha256Hex: goodHash))),
+          ),
+          200,
+        );
+      }
+      return http.StreamedResponse(
+        Stream.value(bytes),
+        200,
+        contentLength: bytes.length,
+        request: request,
+      );
+    });
+
+    final updater = AppUpdateController(client: client, platform: platform);
+    addTearDown(updater.dispose);
+
+    await updater.checkForUpdate();
+    await updater.downloadAndInstall();
+
+    expect(updater.status, AppUpdateStatus.readyToInstall);
+    expect(platform.installedPaths, hasLength(1));
   });
 
   test('AppUpdateController reports upToDate when installed version matches latest release', () async {

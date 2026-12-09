@@ -90,10 +90,9 @@ jobs:
           fi
 
           BUILD_NAME="${RELEASE_TAG#v}"
-          BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
-          if [ "$PUBSPEC_BUILD" -gt "$BUILD_NUMBER" ]; then
-            BUILD_NUMBER="$PUBSPEC_BUILD"
-          fi
+          # Build number dari pubspec (urut per rilis), BUKAN GITHUB_RUN_NUMBER:
+          # run number ikut naik tiap push ke main dan bikin versi build lompat-lompat.
+          BUILD_NUMBER="$PUBSPEC_BUILD"
 
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           echo "build_name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -118,6 +119,7 @@ class AppRelease {
     required this.apkSizeBytes,
     this.publishedAt,
     this.htmlUrl,
+    this.expectedSha256,
   });
 
   final String tagName;
@@ -129,6 +131,7 @@ class AppRelease {
   final int apkSizeBytes;
   final DateTime? publishedAt;
   final Uri? htmlUrl;
+  final String? expectedSha256;
 
   static AppRelease? fromGitHubJson(Map<String, dynamic> json) {
     if (json['draft'] == true || json['prerelease'] == true) return null;
@@ -170,6 +173,10 @@ class AppRelease {
     final publishedRaw = (json['published_at'] as String?)?.trim();
     final htmlRaw = (json['html_url'] as String?)?.trim();
 
+    // CI menulis "SHA-256: `<hash>`" di badan rilis; pakai itu untuk verifikasi unduhan.
+    final shaMatch = RegExp(r'SHA-256:\s*`([0-9a-fA-F]{64})`').firstMatch(notes);
+    final expectedSha = shaMatch?.group(1)?.toLowerCase();
+
     return AppRelease(
       tagName: tagName,
       version: version,
@@ -180,6 +187,7 @@ class AppRelease {
       apkSizeBytes: apkSize,
       publishedAt: publishedRaw == null ? null : DateTime.tryParse(publishedRaw),
       htmlUrl: htmlRaw == null ? null : Uri.tryParse(htmlRaw),
+      expectedSha256: expectedSha,
     );
   }
 }
@@ -366,7 +374,7 @@ class AppUpdateController extends ChangeNotifier {
               'User-Agent': 'GrowviaMobile/${installedVersion.versionName}',
             },
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 30));
 
       if (_disposed) return;
 
@@ -472,9 +480,10 @@ class AppUpdateController extends ChangeNotifier {
         ..headers['User-Agent'] = 'GrowviaMobile/${installedVersion.versionName}'
         ..headers['Accept'] = 'application/octet-stream';
 
-      final response = await client
-          .send(request)
-          .timeout(const Duration(seconds: 30));
+      // JANGAN pakai timeout total di sini: APK ~56 MB di koneksi pelan
+      // pasti lewat 30 detik dan download dibatalkan di tengah jalan.
+      // Timeout ditangani per-chunk (stall) di listener stream di bawah.
+      final response = await client.send(request);
 
       if (_disposed || _cancelRequested) {
         await _cleanupFile(partFile);
@@ -501,16 +510,34 @@ class AppUpdateController extends ChangeNotifier {
       sink = partFile.openWrite();
 
       final headerBytes = <int>[];
+      String? expectedDigest;
+      var apkHasher = sha256.startChunkedConversion(
+        _Sha256Sink(onDone: (digest) => expectedDigest = digest),
+      );
       var lastNotifyMs = 0;
+      var lastChunkMs = DateTime.now().millisecondsSinceEpoch;
       final completer = Completer<void>();
+
+      // Stall timeout: kalau tidak ada data masuk 45 dtk, anggap koneksi mati.
+      // (Bukan timeout total unduhan — download pelan tapi jalan tetap lanjut.)
+      final stallTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        if (nowMs - lastChunkMs > 45000 && !completer.isCompleted) {
+          completer.completeError(
+            TimeoutException('Koneksi berhenti merespons saat mengunduh.', const Duration(seconds: 45)),
+          );
+        }
+      });
 
       _downloadSub = response.stream.listen(
         (chunk) {
           if (_cancelRequested || _disposed) return;
+          lastChunkMs = DateTime.now().millisecondsSinceEpoch;
           if (headerBytes.length < 2) {
             final need = 2 - headerBytes.length;
             headerBytes.addAll(chunk.take(need));
           }
+          apkHasher.add(chunk);
           sink?.add(chunk);
           downloadedBytes += chunk.length;
           final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -520,9 +547,11 @@ class AppUpdateController extends ChangeNotifier {
           }
         },
         onDone: () {
+          stallTimer.cancel();
           if (!completer.isCompleted) completer.complete();
         },
         onError: (Object err, StackTrace st) {
+          stallTimer.cancel();
           if (!completer.isCompleted) completer.completeError(err, st);
         },
         cancelOnError: true,
@@ -531,9 +560,23 @@ class AppUpdateController extends ChangeNotifier {
       await completer.future;
       await _downloadSub?.cancel();
       _downloadSub = null;
+      apkHasher.close();
       await sink.flush();
       await sink.close();
       sink = null;
+
+      // Verifikasi SHA-256 lawan hash yang diterbitkan CI di badan rilis.
+      // Download terpotong/korup ketahuan di sini, bukan di installer Android.
+      final expectedSha = release.expectedSha256;
+      if (expectedSha != null &&
+          expectedSha.isNotEmpty &&
+          expectedDigest != null &&
+          expectedDigest!.toLowerCase() != expectedSha) {
+        await _cleanupFile(partFile);
+        throw const FormatException(
+          'Checksum APK tidak cocok (unduhan korup). Coba lagi nanti.',
+        );
+      }
 
       if (_cancelRequested || _disposed) {
         await _cleanupFile(partFile);
@@ -571,6 +614,8 @@ class AppUpdateController extends ChangeNotifier {
       status = AppUpdateStatus.error;
       errorMessage = error is FormatException
           ? error.message
+          : error is TimeoutException
+          ? 'Koneksi ke GitHub terlalu lambat/berhenti. Periksa sinyal, lalu coba lagi.'
           : 'Gagal mengunduh pembaruan. Coba ulangi beberapa saat lagi.';
       _notify();
     }
@@ -668,6 +713,19 @@ class AppUpdateController extends ChangeNotifier {
     _downloadSub = null;
     super.dispose();
   }
+}
+
+/// Sink kecil untuk chunked SHA-256: meneruskan digest final ke callback.
+class _Sha256Sink implements Sink<Digest> {
+  _Sha256Sink({required this.onDone});
+
+  final void Function(String hexDigest) onDone;
+
+  @override
+  void add(Digest data) => onDone(data.toString());
+
+  @override
+  void close() {}
 }
 
 String formatFileSize(int bytes) {
